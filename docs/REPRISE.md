@@ -1,4 +1,6 @@
-# Cahier de reprise — 23 novembre 2026
+# Cahier de reprise — 29 novembre 2026
+
+La 0.18.15 ouvre le choix de la combinaison pour les desserts et sauces à variantes du déjeuner et du dîner dans « Choisir les repas ». Le solde, les destinataires et l’enregistrement utilisent la déclinaison confirmée. Annuler conserve le choix précédent. Aucune migration.
 
 La 0.18.14 ajoute le filtre « Sans suivi en stock » dans les filtres avancés des recettes. Dans Courses & stocks → Liste de courses → Achats et stock des produits, « En stock » affiche les aliments dont la quantité réelle est strictement positive. Chaque ligne permet de corriger cette quantité en grammes, y compris à zéro, sur place. Les seuils de commande sont gérés séparément. Aucune migration.
 
