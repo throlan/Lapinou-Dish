@@ -23,7 +23,7 @@ test('the four day selectors recalculate totals and serve dessert to the people 
     recipe('Crème','dessert','dinner',50),recipe('Yaourt','dessert','dinner',100),recipe('Gâteau','dessert','dinner',350)];
   const variant={...recipe('Bowl Légumineuses à composer','dish','lunch',40),choiceGroups:[]};
   recipes.push(variant,recipe('Compote','dessert','snack',65));
-  let payload, paintedStock, finishComposition, chosenSelection;
+  let payload, paintedStock, finishComposition, chosenSelection, chosenTemplate;
   const variantResult={...recipe('Bowl saumon','dish','lunch',410),choiceInstance:true,
     choiceOrigin:{templateId:variant.id,selection:{proteine:'saumon'}}};
   const context={recipeCanBeComposed,recipeCompositionMessage:error=>error.message,
@@ -40,8 +40,9 @@ test('the four day selectors recalculate totals and serve dessert to the people 
       mealRatios:DEFAULT_MEAL_RATIOS},
     slotLabels:MEAL_LABELS,displayDate:x=>x,latestProfile:()=>({dailyEnergyKcal:1000}),format:String,formatQty:String,
     displayServingQuantity:(_,q)=>q,servingUnitLabel:x=>x,servingUnit:()=> 'pièce',allPlanningRecipes:()=>recipes,
-    recipesForPlanning:(slot,role,_,type)=>recipes.filter(r=>r.slot===slot&&!r.choiceInstance&&(role==='main'||r.recipeType===(type??role))),
-    chooseRecipeCombination:(_,initial)=>{
+    recipesForPlanning:(slot,role,ids=[],type)=>recipes.filter(r=>ids.includes(r.id)||r.slot===slot&&!r.choiceInstance&&(role==='main'||r.recipeType===(type??role))),
+    chooseRecipeCombination:(template,initial)=>{
+      chosenTemplate=template;
       chosenSelection=initial;
       return new Promise(resolve=>{finishComposition=chosen=>{
         if(chosen&&!recipes.includes(chosen))recipes.push(chosen);
@@ -141,9 +142,40 @@ test('the four day selectors recalculate totals and serve dessert to the people 
   assert.deepEqual(chosenSelection,{proteine:'saumon'});
   finishComposition(null);
   await new Promise(setImmediate);
+  const skyr={...recipe('Skyr à parfumer','dessert','dinner',71),choiceGroups:[{id:'parfum'}]};
+  const skyrFruit={...recipe('Skyr aux fruits','dessert','dinner',295),choiceInstance:true,
+    choiceOrigin:{templateId:skyr.id,selection:{parfum:'fruits'}}};
+  recipes.push(skyr);
+  variantLunch.children[3].children[0].checked=false;
+  variantForm.handlers.change();
+  const variantDessert=()=>variantDinner.children.at(-1).children[0].children[1];
+  const chooseDessert=id=>{
+    const select=variantDessert();
+    select.value=id;
+    return select.handlers.change({stopPropagation(){}});
+  };
+  assert.match(variantDessert().children.find(option=>option.value===skyr.id).label,/Choisir la variante/);
+  const cancelled=chooseDessert(skyr.id);
+  assert.equal(chosenTemplate,skyr);
+  assert.equal(variantReview.children.at(-1).disabled,true);
+  finishComposition(null);
+  await cancelled;
+  assert.equal(variantDessert().value,'Yaourt');
+  const picked=chooseDessert(skyr.id);
+  finishComposition(skyrFruit);
+  await picked;
+  assert.equal(variantDessert().value,skyrFruit.id);
+  assert.match(variantDessert().children.find(option=>option.value===skyrFruit.id).label,/295 kcal\/personne · 1\/2 convives/);
+  const edit=variantDinner.children.at(-1).children.find(child=>child.textContent==='Modifier la variante');
+  const reopened=edit.handlers.click();
+  assert.deepEqual(chosenSelection,{parfum:'fruits'});
+  finishComposition(null);
+  await reopened;
   await variantReview.children.at(-1).handlers.click();
   assert.equal(payload.meals.find(meal=>meal.slot==='lunch').items[0].recipeId,'Bowl saumon');
-  assert.equal(payload.meals.find(meal=>meal.slot==='dinner').items[1].recipeId,'Yaourt');
+  assert.deepEqual(payload.meals.find(meal=>meal.slot==='dinner').items[1],{
+    recipeId:skyrFruit.id,role:'dessert',categoryId:'dessert',amounts:[{personId:'b',quantity:1}],
+  });
 });
 
 test('composition reloads the exact recipe and never falls back to a named bowl without saved choices',async()=>{

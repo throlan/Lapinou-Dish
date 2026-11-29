@@ -3881,9 +3881,33 @@ function openDayMeals(date, calendarMeals) {
   const review = document.createElement('div');
   review.className = 'day-meal-review';
   root.append(review);
-  const selectedExtras = new Map(), breakfastChoices = new Map();
+  const selectedExtras = new Map(), extraCompositionErrors = new Map(), breakfastChoices = new Map();
   let stock = null;
   let request, saving=false, useBalance=null;
+
+  async function pickExtra(key, template) {
+    if (saving||composing) { render(key); return; }
+    extraCompositionErrors.delete(key);
+    if (!recipeCanBeComposed(template)) {
+      if (template) selectedExtras.set(key,template.id);
+      else selectedExtras.delete(key);
+      render(key);
+      return;
+    }
+    const previous = state.recipes.find(recipe=>recipe.id===selectedExtras.get(key));
+    const initial = previous?.choiceOrigin?.templateId===template.id ? previous.choiceOrigin.selection : undefined;
+    composing=true;
+    render(key);
+    try {
+      const resolved = await chooseRecipeCombination(template,initial);
+      if (stillOpen()&&resolved) selectedExtras.set(key,resolved.id);
+    } catch (error) {
+      extraCompositionErrors.set(key,recipeCompositionMessage(error));
+    } finally {
+      composing=false;
+      if (stillOpen()) render(key);
+    }
+  }
   const render = (focusKey=null) => {
     review.replaceChildren();
     for (const field of fields) {
@@ -4065,25 +4089,34 @@ function openDayMeals(date, calendarMeals) {
         ? (meal.recipe.recipeType==='salad'?['sauce','dessert']:['dessert']) : [];
       for(const role of roles){
         const category=state.mealAdditions.find(entry=>entry.role===role && entry.slots.includes(meal.slot) && !entry.sharedSlots?.includes(meal.slot));
-        const candidates=recipesForPlanning(meal.slot,role,[],category?.recipeType)
-          .filter(recipe=>!recipe.servingParts?.length&&recipe.id!==(meal.recipe.choiceOrigin?.templateId??meal.recipe.id));
-        const items=candidates.flatMap(recipe=>{
+        const key=meal.slot+':'+role;
+        const selectedId=selectedExtras.get(key);
+        const candidates=recipesForPlanning(meal.slot,role,[selectedId],category?.recipeType)
+          .filter(recipe=>!recipe.servingParts?.length&&(recipe.choiceOrigin?.templateId??recipe.id)!==(meal.recipe.choiceOrigin?.templateId??meal.recipe.id));
+        const templates=candidates.filter(recipeCanBeComposed);
+        const items=candidates.filter(recipe=>!recipeCanBeComposed(recipe)).flatMap(recipe=>{
           const quantity=individualDefaultQuantity(recipe,role);
           const amounts=meal.attendeeIds.map(personId=>({personId,quantity}));
           const kcal=itemMacro({recipe,amounts},meal.attendeeIds[0],'energyKcal');
           if(!kcal||kcal.incomplete)return [];
           return [{recipeId:recipe.id,role,categoryId:category?.id??role,amounts}];
         });
-        const key=meal.slot+':'+role;
-        const wanted=items.find(item=>item.recipeId===selectedExtras.get(key));
+        const wanted=items.find(item=>item.recipeId===selectedId);
         const amounts=wanted?eligible(wanted):[];
         const selected=amounts.length?{...wanted,amounts}:null;
         if(selected){extras.push({meal,item:selected});account(selected);}
         else {
-          if(selectedExtras.get(key))warnings.add('Un complément a été retiré faute de solde disponible.');
+          if(selectedId){
+            const recipe=byId.get(selectedId);
+            if(recipe?.choiceOrigin){
+              extraCompositionErrors.set(key,wanted
+                ? 'Cette variante ne tient dans le solde d’aucun convive.'
+                : 'Les apports de cette variante sont incomplets. Vérifie sa fiche avant de l’ajouter.');
+            }else warnings.add('Un complément a été retiré faute de solde disponible.');
+          }
           selectedExtras.delete(key);
         }
-        groups.push({meal,role,key,items,selected});
+        groups.push({meal,role,key,items,selected,templates});
       }
     }
     function snackCandidate(meal){
@@ -4131,32 +4164,46 @@ function openDayMeals(date, calendarMeals) {
     }
     const groupKeys=new Set(groups.map(group=>group.key));
     for(const key of selectedExtras.keys())if(!groupKeys.has(key))selectedExtras.delete(key);
-    for(const {meal,role,key,items,selected} of groups){
+    for(const key of extraCompositionErrors.keys())if(!groupKeys.has(key))extraCompositionErrors.delete(key);
+    for(const {meal,role,key,items,selected,templates} of groups){
       const options=items.map(item=>({...item,amounts:eligible(item,selected)}))
         .filter(item=>item.amounts.length || item.recipeId===selected?.recipeId)
         .map(item=>item.recipeId===selected?.recipeId?selected:item);
       if(role==='dessert'&&!selected){
-        const recommended=options.filter(item=>!byId.get(item.recipeId).choiceGroups?.length&&energy(item)>0)
+        const recommended=options.filter(item=>energy(item)>0)
           .sort((a,b)=>b.amounts.length-a.amounts.length||b.amounts[0].quantity*energy(b)-a.amounts[0].quantity*energy(a))[0];
         if(recommended)suggest(slotLabels[meal.slot]+' · Dessert',byId.get(recommended.recipeId).name,
           recommended.amounts.map(amount=>personName(amount.personId)).join(', ')+' · '+format(recommended.amounts[0].quantity*energy(recommended))+' kcal/personne',()=>{
-            selectedExtras.set(key,recommended.recipeId);render(key);
+            void pickExtra(key,byId.get(recommended.recipeId));
           });
       }
       const label=document.createElement('label'), select=document.createElement('select');
       const title=role==='sauce'?'Sauce':'Dessert';
       select.setAttribute('aria-label',slotLabels[meal.slot]+' · '+title);
       label.append(document.createTextNode(title),select);
-      select.add(new Option(options.length?'Aucun complément':'Aucune proposition dans le solde',''));
+      select.add(new Option(options.length||templates.length?'Aucun complément':'Aucune proposition dans le solde',''));
       for(const item of options){
         const recipients=item.amounts.length<meal.attendeeIds.length?' · '+item.amounts.length+'/'+meal.attendeeIds.length+' convives':'';
         select.add(new Option(byId.get(item.recipeId).name+' · '+format(item.amounts[0].quantity*energy(item))+' kcal/personne'+recipients,item.recipeId));
       }
+      for(const recipe of templates)select.add(new Option(recipe.name+' · Choisir la variante',recipe.id));
       if(selected)select.value=selected.recipeId;
-      select.disabled=!options.length;
-      select.addEventListener('change',event=>{event.stopPropagation();selectedExtras.set(key,select.value);render(key);});
+      select.disabled=(!options.length&&!templates.length)||composing||saving;
+      select.addEventListener('change',event=>{event.stopPropagation();return pickExtra(key,byId.get(select.value));});
       const complements = fields.find(field=>field.slot===meal.slot).complements;
       complements.append(label);
+      const template=templates.find(recipe=>recipe.id===byId.get(selected?.recipeId)?.choiceOrigin?.templateId);
+      if(template){
+        const edit=document.createElement('button');edit.type='button';edit.className='text-button';
+        edit.textContent='Modifier la variante';edit.disabled=composing||saving;
+        edit.addEventListener('click',()=>pickExtra(key,template));
+        complements.append(edit);
+      }
+      if(extraCompositionErrors.has(key)){
+        const notice=document.createElement('p');
+        notice.className='form-message';notice.setAttribute('role','status');
+        notice.textContent=extraCompositionErrors.get(key);complements.append(notice);
+      }
       if(selected && selected.amounts.length < meal.attendeeIds.length) {
         const recipients=document.createElement('small');
         recipients.textContent='Pour '+selected.amounts.map(amount=>people.find(person=>person.id===amount.personId).displayName).join(', ');
