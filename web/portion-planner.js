@@ -410,5 +410,12 @@ export function cappedMealPortions(proposals,budget,plateRatios=DEFAULT_PLATE_RA
   const volume=capMainDish(rows,effectiveServingCaps(overrides).plateTotal);
   volume.warnings.forEach(message=>warnings.add(message));
   rows.forEach((row,index)=>{row.quantity=volume.proposals[index].quantity;});
-  return {proposals:rows,warnings:[...warnings],volume,proportionsApplied:plates.length>0,estimatedKcal:total(),withinBudget:!validBudget||total()<=budget+1e-6,proteinKnown:rows.every(row=>!row.quantity||row.proteinG!=null)};
+  const restoredMainServings = [];
+  for (const row of rows) {
+    const minimum = row.quantity > 0 ? row.minimumMainQuantity : row.minimumMainQuantity ?? row.fallbackMainQuantity;
+    if (!(minimum > (row.quantity ?? 0))) continue;
+    row.quantity = minimum;
+    restoredMainServings.push(row);
+  }
+  return {proposals:rows,warnings:[...warnings],volume,restoredMainServings,proportionsApplied:plates.length>0,estimatedKcal:total(),withinBudget:!validBudget||total()<=budget+1e-6,proteinKnown:rows.every(row=>!row.quantity||row.proteinG!=null)};
 }

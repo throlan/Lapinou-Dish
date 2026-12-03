@@ -180,3 +180,26 @@ test('sauce calories fit within the meal budget without increasing a fixed sauce
     assert.ok(total<=700,`${person.id}: ${total} kcal exceeds the slot envelope`);
   }
 });
+
+test('lunch and dinner keep one whole main when a cap or missing conversion would remove it',()=>{
+  const recipes=[
+    {id:'burger',name:'Burger',yield:{amount:4,unitId:'piece'},servingWeightG:1920,
+      nutrition:{perYieldUnit:{energyKcal:510,proteinG:25}}},
+    {id:'quesadilla',name:'Quesadilla',yield:{amount:4,unitId:'portion'},servingLoad:{starch:null},
+      nutrition:{perYieldUnit:{energyKcal:520,proteinG:26}}}
+  ];
+  const people=[{id:'a',displayName:'Profil fictif',energy:1300}];
+  const context={...planner,servedGramsPerUnit,format:String,state:{recipes,people,servingCaps:{a:{plateTotal:450}}},
+    allPlanningRecipes:()=>recipes,latestProfile:person=>({dailyEnergyKcal:person.energy})};
+  addIndividualMealItemRule(context);
+  runInNewContext(source.slice(start,end)+'\nglobalThis.calculate=applyAutomaticPortions;',context);
+  for(const slot of ['lunch','dinner'])for(const recipe of recipes){
+    const item={recipeId:recipe.id,role:'main'};
+    const warnings=context.calculate([item],['a'],{date:'2026-12-07',slot,quiet:true});
+    assert.equal(item.amounts.a,'1');
+    assert.ok(warnings.some(warning=>warning.includes('Profil fictif · '+recipe.name+' : une portion minimale')));
+  }
+  const snack={recipeId:'burger',role:'main'};
+  context.calculate([snack],['a'],{date:'2026-12-07',slot:'snack',quiet:true});
+  assert.equal(Number(snack.amounts.a),0);
+});

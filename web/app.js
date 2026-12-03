@@ -3952,9 +3952,19 @@ function openDayMeals(date, calendarMeals) {
       message.textContent = 'La collation choisie ne tient dans le budget d’aucun convive. Choisis une autre recette.';
       return;
     }
-    if (meals.some(meal => meal.slot !== 'snack' && meal.items.some(item => item.amounts.some(amount => !(amount.quantity > 0))))) {
-      message.textContent = 'Certaines portions n’ont pas pu être proposées avec les plafonds et données disponibles. Ouvre le créneau pour les vérifier.';
+    const missingPortions = meals.flatMap(meal => meal.slot==='snack' ? [] : meal.items
+      .filter(item => item.role==='main' || meal.slot==='breakfast')
+      .flatMap(item => item.amounts.filter(amount => !(amount.quantity>0)).map(amount =>
+        slotLabels[meal.slot]+' · '+(byId.get(item.recipeId)?.name??meal.recipe.name)+' · '+
+        people.find(person=>person.id===amount.personId)?.displayName)));
+    if (missingPortions.length) {
+      message.textContent = 'Portion à vérifier : '+missingPortions.join(' / ')+'. '+[...warnings].join(' ');
       return;
+    }
+    for (const meal of meals.filter(meal=>['lunch','dinner'].includes(meal.slot))) {
+      if (meal.items.some(item=>item.role==='accompaniment' && item.amounts.some(amount=>!(amount.quantity>0)))) {
+        warnings.add(slotLabels[meal.slot]+' : une partie de l’accompagnement ne rentre pas dans les plafonds.');
+      }
     }
     if (snack) {
       const omitted = people.filter(person => snack.attendeeIds.includes(person.id) && !snack.items.some(item =>
@@ -4889,7 +4899,15 @@ function applyAutomaticPortions(items, attendeeIds, {date: selectedDate, slot: s
       else if (suggestion.reason === 'whole-piece-exceeds-budget')messages.add(`${recipe?.name ?? 'Une recette'} : la pièce entière est conservée malgré le dépassement du créneau.`);
       else if (suggestion.reason === 'no-slot-budget') messages.add('Ce créneau est réglé à 0 % du budget. Tu peux ajuster la répartition dans Administration.');
       const parent=state.recipes.find(parent=>parent.id===recipe?.parentRecipeId);
-      proposals.push({ item, personId, role, quantity, reason: suggestion.reason, step, recipeKcal: Number(kcal), proteinG: recipe?.nutrition?.perYieldUnit?.proteinG == null ? null : Number(recipe.nutrition.perYieldUnit.proteinG), maxQuantity, slotBudgetKcal: suggestion.slotBudgetKcal, assignment,
+      let minimumMainQuantity = null, fallbackMainQuantity = null;
+      if (recipe && role === 'main' && (slot === 'lunch' || slot === 'dinner')) {
+        if (['piece','portion','slice'].includes(recipeUnit)) minimumMainQuantity = 1;
+        else if (recipe.servingDisplay?.gramsPerUnit > 0) minimumMainQuantity = recipe.servingDisplay.gramsPerUnit;
+        else if (parent?.yield?.amount > 0 && ['piece','slice','portion'].includes(parent.yield.unitId)) {
+          fallbackMainQuantity = recipe.yield.amount / parent.yield.amount;
+        } else if (suggestion.quantity > 0) fallbackMainQuantity = quantity;
+      }
+      proposals.push({ item, personId, role, quantity, minimumMainQuantity, fallbackMainQuantity, reason: suggestion.reason, step, recipeKcal: Number(kcal), proteinG: recipe?.nutrition?.perYieldUnit?.proteinG == null ? null : Number(recipe.nutrition.perYieldUnit.proteinG), maxQuantity, slotBudgetKcal: suggestion.slotBudgetKcal, assignment,
         parentRecipeId:recipe?.parentRecipeId,servingPart:recipe?.servingPart,recipeUnit,
         servedGramsPerUnit:servedGramsPerUnit(recipe),servingLoad:recipe?.servingLoad,fixedProteinEligible:!['dessert','beverage','sauce'].includes(recipe?.recipeType),
         countStep:breakfastPiece??recipe?.eggServingStep??recipe?.servingDisplay?.gramsPerUnit,breakfastPiece,plateParts:parent?.servingParts?.map(part=>part.servingPart),budgetFraction:1/commonCount });
@@ -4902,6 +4920,10 @@ function applyAutomaticPortions(items, attendeeIds, {date: selectedDate, slot: s
       const caps=commonProteinG ? {...state.servingCaps?.[personId],commonProteinG,fixedProteinCaps} : state.servingCaps?.[personId];
       const result=cappedMealPortions(proposals,budget,state.plateRatios,caps,{strictEnergy});
       result.warnings.forEach(message=>messages.add(message));
+      for (const row of result.restoredMainServings) {
+        const name = allPlanningRecipes().find(recipe => recipe.id === row.item.recipeId)?.name ?? 'Plat principal';
+        messages.add((person?.displayName ?? 'Une personne')+' · '+name+' : une portion minimale est conservée. Vérifie les plafonds et le dépassement affiché.');
+      }
       if(result.proportionsApplied)messages.add('Proportions d’Administration au départ, puis ajustement des accompagnements dans les plafonds par personne.');
       result.proposals.forEach((proposal) => {
         if (proposal.assignment) proposal.assignment.quantity = String(proposal.quantity??0);
