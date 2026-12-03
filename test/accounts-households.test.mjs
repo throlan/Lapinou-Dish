@@ -7,6 +7,8 @@ import {PGlite} from '@electric-sql/pglite';
 import {accountGateway,scopedOperation,jsonBody} from '../src/server/accounts.mjs';
 import {communityRoutes} from '../src/server/community.mjs';
 import {handleRequest} from '../src/server/app.mjs';
+import {parisToday} from '../src/server/automatic-profile.mjs';
+import {shiftPlanningDate} from '../web/planning-periods.js';
 
 test('individual accounts enforce household isolation, roles, sessions and explicit sharing',async t=>{
  const db=new PGlite();t.after(()=>db.close());
@@ -40,9 +42,10 @@ test('individual accounts enforce household isolation, roles, sessions and expli
  assert.equal((await request('POST','/api/people/'+ownPerson.body.person.id+'/weights',{householdId:h,measuredOn:'2026-11-11',weightKg:70},memberCookie)).status,201);
  assert.equal((await request('POST','/api/people/'+profile+'/weights',{householdId:h,measuredOn:'2026-11-11',weightKg:70},memberCookie)).status,403);
  assert.equal((await request('POST','/api/people/'+profile+'/weights',{householdId:h,measuredOn:'2026-11-11',weightKg:80},ownerCookie)).status,201);
- const ownGoal=await request('POST','/api/people/'+ownPerson.body.person.id+'/weight-goals',{householdId:h,effectiveFrom:'2026-12-01',comfortableWeightKg:69,interimTargetKg:72},memberCookie);
+ const futureGoalDate=shiftPlanningDate(parisToday(),30);
+ const ownGoal=await request('POST','/api/people/'+ownPerson.body.person.id+'/weight-goals',{householdId:h,effectiveFrom:futureGoalDate,comfortableWeightKg:69,interimTargetKg:72},memberCookie);
  assert.equal(ownGoal.status,201,JSON.stringify(ownGoal.body));
- assert.equal((await request('POST','/api/people/'+profile+'/weight-goals',{householdId:h,effectiveFrom:'2026-12-01',comfortableWeightKg:90},memberCookie)).status,403);
+ assert.equal((await request('POST','/api/people/'+profile+'/weight-goals',{householdId:h,effectiveFrom:futureGoalDate,comfortableWeightKg:90},memberCookie)).status,403);
  const ownerGoal=await request('POST','/api/people/'+profile+'/weight-goals',{householdId:h,effectiveFrom:'2026-11-11',comfortableWeightKg:90},ownerCookie);
  assert.equal(ownerGoal.status,201,JSON.stringify(ownerGoal.body));
  const ownerGoalRevision=await request('POST','/api/people/'+profile+'/weight-goals',{householdId:h,effectiveFrom:'2026-11-11',comfortableWeightKg:91},ownerCookie);
