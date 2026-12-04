@@ -44,3 +44,7 @@ Le calcul « Choisir les repas » ajuste les plats avant de proposer boissons et
 ## Portion minimale du plat principal — 0.18.16
 
 Au déjeuner et au dîner, le calcul conserve une pièce ou portion entière par convive quand le plafond ou une équivalence manquante aurait autrement réduit le plat principal à zéro ou à une fraction. Pour une quantité en grammes sans unité entière, le calcul réutilise la proposition positive ou le rendement par portion du plat parent lorsque ces données sont disponibles. L’aperçu indique les portions rétablies et compte leur énergie dans le solde. Les accompagnements peuvent être omis pour les convives sans portion proposée. Si le plat principal reste indéterminé, le message identifie la recette et le convive. Les collations gardent leur plafond strict.
+
+## Préparations servies en grammes — 0.18.17
+
+L’éditeur du calendrier affiche le poids cuit estimé dans les champs par convive pour les plats et accompagnements réglés sur « Préparation servie ensemble — grammes estimés ». Une recette peut garder un rendement de quatre portions et se saisir en grammes. Le calcul et l’enregistrement utilisent la conversion entre ce rendement et le poids cuit. Une quantité erronée déjà enregistrée se corrige en rouvrant le repas et en ressaisissant le poids servi.
