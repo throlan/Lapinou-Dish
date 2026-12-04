@@ -11,7 +11,11 @@ const start = source.indexOf('function applyAutomaticPortions(');
 const end = source.indexOf('function mealProteinSummary(', start);
 const individualStart=source.indexOf('function isIndividualRole(');
 const individualEnd=source.indexOf('function individualDefaultQuantity(',individualStart);
-function addIndividualMealItemRule(context){runInNewContext(source.slice(individualStart,individualEnd),context);}
+const linkedStart=source.indexOf('function linkedPlanningRecipe(');
+const linkedEnd=source.indexOf('function removeLinkedRecipeGroup(',linkedStart);
+function addIndividualMealItemRule(context){
+  runInNewContext(source.slice(individualStart,individualEnd)+source.slice(linkedStart,linkedEnd),context);
+}
 
 test('recalculation proposes one breakfast piece for all profiles, including a counted gram equivalent',()=>{
   const parent={id:'parent',yield:{amount:4,unitId:'piece'},servingParts:[{servingPart:'main'}]};

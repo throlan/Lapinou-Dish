@@ -83,6 +83,61 @@ test('split eggs, soup and homemade bread expose pieces/grams/slices while menus
   assert.equal(mixed.servingParts.find(r=>r.servingPart==='main').servingDisplay,null,'a mixed preparation is not guessed to be an egg');
   const cake=await create({separateStarch:true,servingMode:'whole',lines:[{foodId:eggs,quantity:8,unitId:'piece'}]});
   assert.equal(cake.servingParts[0].servingDisplay,null,'a whole preparation keeps its gram serving mode');
+  const curry=await create({name:'Synthetic curry',separateStarch:true,servingMode:'whole',lines:[{foodId:veg,quantity:1341.24,unitId:'g'}]});
+  await pool.query('UPDATE foods SET cooking_factor=2.5 WHERE id=$1',[flour]);
+  const pasta=await create({name:'Synthetic pasta',recipeType:'accompaniment',separateStarch:true,servingMode:'whole',
+    lines:[{foodId:flour,quantity:367,unitId:'g',cookingState:'cooked_from_raw',cookingFactor:2.5}]});
+  const curryInput={dataset:{personId},value:''},pastaInput={dataset:{personId},value:''};
+  units.setServingInput(curryInput,curry,'');
+  units.setServingInput(pastaInput,pasta,'1');
+  assert.equal(units.servingUnit(curry),'g');
+  assert.equal(units.servingUnit(pasta),'g');
+  assert.equal(curry.nutrition.perYieldUnit.energyKcal,335.31);
+  assert.match(recipePlanningLabel(curry),/100 kcal\/100 g/);
+  assert.equal(pastaInput.step,'any');
+  curryInput.value='150';
+  pastaInput.value='100';
+
+  const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+  const mainRow={dataset:{role:'main'}},sideRow={dataset:{role:'accompaniment'}},personRow={dataset:{personId}};
+  const mealForm={reportValidity:()=>true,elements:{isOccasion:{checked:false},mealDate:{value:'2026-11-03'},slot:{value:'dinner'},notes:{value:''},occasionTitle:{value:''}}};
+  const controls={'#meal-form':mealForm,'#save-meal':{},'#meal-dialog':{close(){}}};
+  let payload;
+  const context={...units,state:{household:{id:householdId}},isIndividualRole:role=>role!=='main',
+    $(selector,scope){
+      if(selector==='select[name="role"]')return {value:scope.dataset.role};
+      if(selector==='select[name="recipeId"]')return {value:curry.id};
+      if(selector==='select[data-person-recipe]')return {value:pasta.id};
+      if(selector==='input[data-person-id]')return pastaInput;
+      return controls[selector];
+    },
+    $$(selector,scope){
+      if(selector==='.planned-item-editor')return [mainRow,sideRow];
+      if(selector==='#meal-attendees input:checked')return [{value:personId}];
+      if(selector==='.beverage-person')return scope===sideRow?[personRow]:[];
+      if(selector==='input[data-person-id]')return [curryInput];
+      return [];
+    },
+    api:async(_url,options)=>{payload=JSON.parse(options.body);},refreshCalendar(){},refreshDashboard(){},
+    allPlanningRecipes:()=>[curry,...curry.servingParts,pasta,...pasta.servingParts]};
+  const slice=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+  runInNewContext([
+    slice('function currentFormAmounts(', 'function renderOccasionEnergy('),
+    slice('function isIndividualMealItem(', 'function individualDefaultQuantity('),
+    slice('function linkedPlanningRecipe(', 'function removeLinkedRecipeGroup('),
+    slice('async function saveMeal(', "\n$('#meal-form').addEventListener('submit', saveMeal)"),
+    'globalThis.collect=currentFormAmounts; globalThis.save=saveMeal; globalThis.individual=isIndividualMealItem;',
+  ].join('\n'),context);
+  const preview=context.collect();
+  assert.ok(Math.abs(Number(preview[0].amounts[personId])*curry.nutrition.perYieldUnit.energyKcal-150)<1e-8);
+  assert.ok(Math.abs(Number(preview[1].assignments[personId].quantity)*pasta.nutrition.perYieldUnit.energyKcal-40)<1e-8);
+  await context.save({preventDefault(){}});
+  const validation=validatePlannedMeal(payload);
+  assert.equal(validation.error,undefined);
+  const savedGrams=await savePlannedMeal(pool,null,validation.data);
+  assert.deepEqual(savedGrams.items.map(item=>[item.role,item.recipe.yield.unitId,item.amounts[0].quantity]),
+    [['main','g',150],['accompaniment','g',100]]);
+  assert.equal(context.individual(savedGrams.items[1]),true,'the stored accompaniment can reopen as an individual choice');
 });
 
 test('editing a displayed count preserves an untouched fractional menu exactly and converts an explicit change once',()=>{

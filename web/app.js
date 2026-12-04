@@ -2663,7 +2663,7 @@ async function planRecipeFromCatalogue(recipe,slot,companions,targets=[slot]){
  const attendees=[...form.querySelectorAll('#meal-attendees input:checked')].map(box=>box.value),items={};let index=0;
  const category=['dish','salad'].includes(chosen.recipeType)?null:state.mealAdditions.find(c=>c.recipeType===chosen.recipeType&&c.slots.includes(slot.slot))??state.mealAdditions.find(c=>c.recipeType===chosen.recipeType);
  const role=category?mealAdditionRole(category.id,slot.slot):'main',categoryId=category?.id??'main';
- if(chosen.servingParts?.length){for(const part of chosen.servingParts)items[index++]={recipeId:part.id,role:part.servingPart==='main'?'main':'accompaniment',categoryId:part.servingPart==='main'?'main':'accompaniment',amounts:{}};}
+ if(chosen.servingParts?.length&&(role==='main'||chosen.servingParts.length>1)){for(const part of chosen.servingParts)items[index++]={recipeId:part.id,role:part.servingPart==='main'?'main':'accompaniment',categoryId:part.servingPart==='main'?'main':'accompaniment',amounts:{}};}
  else if(role==='main')items[index++]={recipeId:chosen.id,role,categoryId,amounts:{}};
  else items[index++]={recipeId:'',role,categoryId,assignments:Object.fromEntries(attendees.map(id=>[id,{recipeId:chosen.id,quantity:String(individualDefaultQuantity(chosen,role))}]))};
  for(const id of companions){const c=mealAdditionById(id),r=id==='main'?'main':mealAdditionRole(id,slot.slot);if(id!=='main'&&!c)continue;items[index++]={recipeId:'',role:r,categoryId:id,...(r==='main'?{amounts:{}}:{assignments:{}})};}
@@ -4762,7 +4762,7 @@ function renderCalendarSummary(meals, people, weekStart) {
 
 function isIndividualRole(role) { return role !== 'main'; }
 function isIndividualMealItem(item) {
-  return isIndividualRole(item.role) && !allPlanningRecipes().some(recipe=>recipe.id===item.recipeId&&recipe.parentRecipeId);
+  return isIndividualRole(item.role) && !linkedPlanningRecipe(item.recipeId,item.role);
 }
 function individualDefaultQuantity(recipe, role) {
   if(recipe?.recipeType?.startsWith('custom-'))return 1;
@@ -4780,7 +4780,7 @@ function currentFormAmounts() {
       $$('.beverage-person', row).forEach((personRow) => {
         const personId = personRow.dataset.personId;
         const recipeId = $('select[data-person-recipe]', personRow)?.value ?? '';
-        const quantity = $('input[data-person-id]', personRow)?.value ?? '';
+        const quantity = servingInputValue($('input[data-person-id]', personRow));
         if (recipeId) assignments[personId] = { recipeId, quantity };
       });
       output[index] = { recipeId: '', role, categoryId, assignments };
@@ -4789,7 +4789,7 @@ function currentFormAmounts() {
     const assignments = {};
     $$('.beverage-person', row).forEach((personRow) => {
       const recipeId = $('select[data-person-recipe]', personRow)?.value ?? '';
-      if (recipeId) assignments[personRow.dataset.personId] = { recipeId, quantity: $('input[data-person-id]', personRow)?.value ?? '' };
+      if (recipeId) assignments[personRow.dataset.personId] = { recipeId, quantity: servingInputValue($('input[data-person-id]', personRow)) };
     });
     const recipeId = $('select[name="recipeId"]', row)?.value || Object.values(assignments)[0]?.recipeId || '';
     const amounts = {};
@@ -4980,7 +4980,16 @@ function updateMealProteinSummary() {
 function allPlanningRecipes() { return state.recipes.flatMap(recipe => [recipe,...(recipe.servingParts ?? []),...(recipe.archivedServingParts??[])]); }
 function linkedParentRecipeId(item) {
   const ids=[item?.recipeId,...Object.values(item?.assignments??{}).map(assignment=>assignment.recipeId)];
-  return ids.map(id=>allPlanningRecipes().find(recipe=>recipe.id===id)?.parentRecipeId).find(Boolean)??null;
+  return ids.map(id=>linkedPlanningRecipe(id,item?.role)?.parentRecipeId).find(Boolean)??null;
+}
+function linkedPlanningRecipe(id,role) {
+  if(!id)return null;
+  const recipes=allPlanningRecipes();
+  const recipe=recipes.find(entry=>entry.id===id);
+  if(!recipe?.parentRecipeId)return null;
+  const parent=recipes.find(entry=>entry.id===recipe.parentRecipeId);
+  if(isIndividualRole(role)&&parent?.servingParts?.length===1&&parent.servingParts[0].id===id&&recipe.servingPart==='main')return null;
+  return recipe;
 }
 function removeLinkedRecipeGroup(items,parentRecipeId) {
   for(const [key,item] of Object.entries(items))if(linkedParentRecipeId(item)===parentRecipeId)delete items[key];
@@ -5031,7 +5040,7 @@ function renderPlannedItems(existing = {}, { autoSuggest = false } = {}) {
   const editorRows = rows.map(([index, item], rowIndex) => {
     const row = document.createElement('div'); row.className = 'planned-item-editor'; row.dataset.itemKey=String(rowIndex);
     const linkedRecipeId=item.recipeId||Object.values(item.assignments??{}).find(assignment=>assignment.recipeId)?.recipeId;
-    const linkedRecipe=allPlanningRecipes().find(recipe=>recipe.id===linkedRecipeId&&recipe.parentRecipeId);
+    const linkedRecipe=linkedPlanningRecipe(linkedRecipeId,item.role);
     const select = document.createElement('select'); select.name = 'recipeId'; select.setAttribute('aria-label', 'Recette');
     select.add(new Option('Choisir une recette', ''));
     const slot = $('#meal-form').elements.slot.value;
@@ -5074,12 +5083,16 @@ function renderPlannedItems(existing = {}, { autoSuggest = false } = {}) {
         personSelect.add(new Option(`Aucun${choiceLabel.toLowerCase().startsWith('accompagnement')?' accompagnement':` ${choiceLabel.toLowerCase()}`}`, ''));
         recipesForPlanning(slot,currentRole,[assignment.recipeId??linkedRecipe?.id],categoryRecipeType).forEach((recipe) => personSelect.add(new Option(recipePlanningLabel(recipe), recipe.id)));
         personSelect.value = assignment.recipeId ?? (linkedRecipe?.id??'');
-        if(linkedRecipe){personSelect.hidden=true;personSelect.disabled=true;}
         const recipe = allPlanningRecipes().find((entry) => entry.id === personSelect.value);
-        const unit = recipe?.yield.unitId ?? 'portion';
-        const step = ['g','ml'].includes(unit) ? 'any' : unit === 'piece' ? '1' : '0.5';
+        const unit = servingUnit(recipe);
+        const unitLabel=servingUnitLabel(unit);
+        if(recipe)caption.textContent+=` · ${unitLabel}`;
+        const step = ['g','ml'].includes(unit) ? 'any' : ['piece','slice'].includes(unit) ? '1' : '0.5';
         const input = document.createElement('input'); input.type = 'number'; input.min = '0'; input.step = step; input.dataset.personId = personId;
-        input.value = assignment.quantity == null || assignment.quantity === '' ? (personSelect.value ? String(individualDefaultQuantity(recipe,currentRole)) : '0') : assignment.quantity; input.placeholder = '0 = aucun'; input.setAttribute('aria-label', `Quantité de ${choiceLabel.toLowerCase()} pour ${person?.displayName ?? 'personne'}`);
+        input.value = assignment.quantity == null || assignment.quantity === '' ? (personSelect.value ? String(individualDefaultQuantity(recipe,currentRole)) : '0') : assignment.quantity;
+        input.placeholder = '0 = aucun';
+        input.setAttribute('aria-label', `Quantité de ${choiceLabel.toLowerCase()} pour ${person?.displayName ?? 'personne'} (${unitLabel})`);
+        setServingInput(input,recipe,input.value);
         input.addEventListener('input',updateMealProteinSummary);
         if (!personSelect.value) input.disabled = true;
         personSelect.addEventListener('change', async () => {
@@ -5092,7 +5105,7 @@ function renderPlannedItems(existing = {}, { autoSuggest = false } = {}) {
           rowData.assignments ??= {};
           const recipeId = personSelect.value;
           if (recipeId) {
-            const quantity = $('input[data-person-id]', personRow).value;
+            const quantity = servingInputValue(input);
             rowData.assignments[personId] = {
               recipeId,
               quantity: assignment.recipeId === recipeId && quantity !== '' ? quantity : String(individualDefaultQuantity(allPlanningRecipes().find(recipe=>recipe.id===recipeId),currentRole)),
@@ -5231,7 +5244,7 @@ async function openMealEditor(date, slot, meal = null) {
   let nextItemIndex = 0;
   const individualRows = {};
   for (const item of meal?.items ?? []) {
-    if (isIndividualRole(item.role) && !allPlanningRecipes().some(recipe=>recipe.id===item.recipeId&&recipe.parentRecipeId)) {
+    if (isIndividualMealItem(item)) {
       const categoryId=item.categoryId??item.role;
       const groups=individualRows[categoryId]??=[];
       let individualRow=groups.find(group=>item.amounts.every(amount=>!group.assignments[amount.personId]));
@@ -5363,7 +5376,7 @@ async function saveMeal(event) {
     $$('.beverage-person', row).forEach((personRow) => {
       const recipeId = $('select[data-person-recipe]', personRow).value;
       if (!recipeId) return;
-      const quantity = Number($('input[data-person-id]', personRow).value);
+      const quantity = Number(servingInputValue($('input[data-person-id]', personRow)));
       if (!Number.isFinite(quantity) || quantity <= 0) return;
       const amounts = byRecipe.get(recipeId) ?? [];
       amounts.push({ personId: personRow.dataset.personId, quantity });
