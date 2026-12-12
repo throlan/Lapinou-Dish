@@ -6,27 +6,36 @@ import {runInNewContext} from 'node:vm';
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const a=source.indexOf('function componentUnitOptions('),b=source.indexOf("$('#add-recipe-line')",a);
 const all=node=>[node,...(node.children??[]).flatMap(all)];
+function matches(node,selector){
+  if(selector.startsWith('.'))return node.className?.split(' ').includes(selector.slice(1));
+  if(selector==='[data-portion-rule]')return Boolean(node.dataset?.portionRule);
+  const portion=selector.match(/data-portion-rule="([^"]+)"/);
+  if(portion)return node.dataset?.portionRule===portion[1];
+  const label=selector.match(/aria-label="([^"]+)"/);
+  return label && node.attributes?.['aria-label']===label[1];
+}
 function ui(){
-  const element=tag=>({tag,children:[],options:[],handlers:{},attributes:{},value:'',
+  const element=tag=>({tag,children:[],options:[],handlers:{},attributes:{},dataset:{},value:'',
     append(...nodes){this.children.push(...nodes);},add(option){this.options.push(option);},
     replaceChildren(...nodes){this.children=nodes;this.options=[];},setAttribute(k,v){this.attributes[k]=v;},
-    addEventListener(k,fn){this.handlers[k]=fn;},remove(){this.removed=true;}});
+    addEventListener(k,fn){this.handlers[k]=fn;},querySelector(selector){return all(this).find(node=>matches(node,selector));},remove(){this.removed=true;}});
   const root=element('div'),opened=[];
   const context={document:{createElement:element,createTextNode:text=>({textContent:text})},
     Option:function(label,value){return {label,value};},formatQty:String,updateServingConfiguration(){},showRecipeCard:id=>opened.push(id),
     state:{editingRecipeId:'dish',recipes:[{id:'dish',name:'Current dish',yield:{amount:4,unitId:'portion'}},
       {id:'bread',name:'Synthetic bread',yield:{amount:1,unitId:'piece'},outputUnits:{slice:20}},
       {id:'sauce',name:'Synthetic sauce',yield:{amount:500,unitId:'g'},outputUnits:{}}]},
-    $(selector,row){if(selector==='#recipe-lines')return root;const label=selector.match(/aria-label="([^"]+)"/);return all(row).find(n=>label&&n.attributes?.['aria-label']===label[1]);}};
+    $(selector,row){return selector==='#recipe-lines'?root:row.querySelector(selector);},
+    $$(selector,row){return all(row).filter(node=>matches(node,selector));}};
   runInNewContext(source.slice(a,b)+'\nglobalThis.add=addRecipeIngredientLine;globalThis.input=recipeLineInput;globalThis.units=componentUnitOptions;',context);
   return {context,root,opened,find:label=>all(root).find(n=>n.attributes?.['aria-label']===label)};
 }
 
 test('recipe component editor restores slice amounts, excludes self and submits a live recipe reference',()=>{
-  const f=ui();f.context.add({recipeId:'bread',quantity:2,unitId:'slice',servingPart:'starch'});
+  const f=ui();f.context.add({recipeId:'bread',quantity:2,unitId:'slice',servingPart:'starch',portionRule:{behavior:'fixed-per-person',target:2}});
   const select=f.find('Recette liée');assert.equal(select.value,'bread');assert.ok(!select.options.some(o=>o.value==='dish'));
   assert.equal(f.find('Unité').value,'slice');assert.equal(f.find('Quantité').value,'2');
-  assert.deepEqual(JSON.parse(JSON.stringify(f.context.input(f.root.children[0]))),{recipeId:'bread',quantity:2,unitId:'slice'});
+  assert.deepEqual(JSON.parse(JSON.stringify(f.context.input(f.root.children[0]))),{recipeId:'bread',quantity:2,unitId:'slice',portionRule:{behavior:'fixed-per-person',target:2}});
   const link=all(f.root).find(n=>n.textContent==='Voir la préparation');link.handlers.click();assert.deepEqual(f.opened,['bread']);
   select.value='sauce';select.handlers.change();assert.equal(f.find('Unité').value,'g');assert.ok(!f.find('Unité').options.some(o=>o.value==='slice'));
   all(f.root).find(n=>n.attributes?.['aria-label']==='Supprimer cette préparation').handlers.click();assert.equal(f.root.children[0].removed,true);

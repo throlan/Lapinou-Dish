@@ -70,3 +70,25 @@ test('nutrition planned filter recognizes a scheduled serving part as its parent
   const incomplete={...recipes[1],id:'another',servingParts:[{id:'incomplete-part'}]};
   assert.deepEqual(filterRecipeDirectory([parent,incomplete],{missing:'nutrition-planned',plannedRecipeIds:['planned-part','incomplete-part']}).map(r=>r.id),['another']);
 });
+
+test('portioning filters distinguish counted recipes from ambiguous original recipes',()=>{
+  const muffins={name:'Muffins',recipeType:'dessert',yield:{unitId:'piece',amount:12}};
+  const lasagna={name:'Lasagnes',yield:{unitId:'portion',amount:4}};
+  const mixed={...lasagna,separateStarch:true,servingParts:[{servingPart:'main'}]};
+  const recipes=[muffins,lasagna,mixed];
+  assert.deepEqual(filterRecipeDirectory(recipes,{service:'piece'}),[muffins]);
+  assert.deepEqual(filterRecipeDirectory(recipes,{service:'ambiguous'}),[lasagna]);
+  assert.deepEqual(filterRecipeDirectory(recipes,{service:'whole'}),[mixed]);
+  assert.deepEqual(filterRecipeDirectory(recipes,{service:'original'}),[muffins,lasagna]);
+});
+
+
+test('suggests a serving mode only when the yield or explicit instructions support it',async()=>{
+  const {suggestRecipePortioning}=await import('../web/recipe-directory.js');
+  const input={yieldUnit:'portion',recipeType:'dish',ingredients:[{name:'Poulet'},{name:'Riz'},{name:'Courgette'}]};
+  assert.equal(suggestRecipePortioning(input).mode,'ambiguous');
+  assert.equal(suggestRecipePortioning({...input,yieldUnit:'piece'}).mode,'piece');
+  assert.equal(suggestRecipePortioning({...input,name:'Lasagnes'}).mode,'whole');
+  assert.deepEqual(suggestRecipePortioning({...input,instructions:'Servir le riz à part.'}),{mode:'separate',parts:['main','starch','main']});
+  assert.deepEqual(suggestRecipePortioning({...input,instructions:'Servir chaque composant séparément.'}),{mode:'three',parts:['main','starch','vegetables']});
+});

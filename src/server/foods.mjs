@@ -1,3 +1,4 @@
+import {validatePortionRule} from '../domain/portion-quantity.mjs';
 import { randomUUID } from 'node:crypto';
 import {readRecipe} from './recipes.mjs';
 import {syncServingParts} from './serving-parts.mjs';
@@ -178,6 +179,18 @@ export function validateFoodInput(input, { creating = false } = {}) {
     if(value!==null && (typeof value!=='number'||!Number.isFinite(value)||value<=0||value>10))return {error:'invalid-cooking-factor'};
     data.cookingFactor=value;
   }
+  if (Object.hasOwn(input,'portionRules')) {
+    if (!input.portionRules || typeof input.portionRules!=='object' || Array.isArray(input.portionRules) ||
+        Object.keys(input.portionRules).length>20) return {error:'invalid-portion-rule'};
+    const rules={};
+    for (const [unit,rule] of Object.entries(input.portionRules)) {
+      const validated=validatePortionRule(rule);
+      if (!/^[a-z][a-z0-9_-]{0,30}$/.test(unit) || !validated ||
+          validated.behavior==='proportional' || 'referenceIndex' in validated || 'ratio' in validated) return {error:'invalid-portion-rule'};
+      if (Object.keys(validated).length) rules[unit]=validated;
+    }
+    data.portionRules=rules;
+  }
   if (creating || Object.hasOwn(input, 'foodCategory')) {
     const value = input.foodCategory ?? null;
     if (value !== null && (typeof value !== 'string' || value.trim().length > 80)) return { error: 'invalid-food-category' };
@@ -212,9 +225,9 @@ export async function createFood(pool,data,{allowDuplicate=false}={}) {
       return { error: 'possible-duplicate', matches: duplicate };
     }
     await client.query(
-      `INSERT INTO foods (id, canonical_name, brand, source, source_note, grams_per_millilitre,cooking_factor,food_category)
-       VALUES ($1, $2, $3, 'manual', $4, $5,$6,$7)`,
-      [id, data.name, data.brand, data.sourceNote, data.gramsPerMillilitre,data.cookingFactor,data.foodCategory],
+      `INSERT INTO foods (id, canonical_name, brand, source, source_note, grams_per_millilitre,cooking_factor,food_category,portion_rules)
+       VALUES ($1, $2, $3, 'manual', $4, $5,$6,$7,$8::jsonb)`,
+      [id, data.name, data.brand, data.sourceNote, data.gramsPerMillilitre,data.cookingFactor,data.foodCategory,JSON.stringify(data.portionRules??{})],
     );
     await writeNutrients(client, id, data.nutrients, data.nutrientSourceNote ?? 'Saisie manuelle');
     for (const [unit, grams] of Object.entries(data.gramsPerUnit)) {
@@ -267,10 +280,10 @@ export async function updateFood(pool, id, data) {
     }
     await client.query(
       `UPDATE foods SET canonical_name = $2, brand = $3, source_note = $4,
-              grams_per_millilitre = $5, cooking_factor=$6, food_category=$7, manual_override = true,
+              grams_per_millilitre = $5, cooking_factor=$6, food_category=$7, portion_rules=COALESCE($8::jsonb,portion_rules), manual_override = true,
               version = version + 1, updated_at = now()
         WHERE id = $1`,
-      [id, afterState.name, afterState.brand, afterState.sourceNote, afterState.gramsPerMillilitre,afterState.cookingFactor,afterState.foodCategory],
+      [id, afterState.name, afterState.brand, afterState.sourceNote, afterState.gramsPerMillilitre,afterState.cookingFactor,afterState.foodCategory,data.portionRules===undefined?null:JSON.stringify(data.portionRules)],
     );
     if (data.nutrients !== undefined) await writeNutrients(client, id, data.nutrients, 'Correction manuelle');
     if (data.gramsPerUnit !== undefined) {
@@ -485,7 +498,7 @@ async function writeAliases(client, foodId, name, aliases) {
 export async function getFood(client, id) {
   const result = await client.query(
     `SELECT f.id, f.canonical_name AS name, f.brand, f.source,f.official,f.owner_household_id, f.source_reference,
-            f.source_note, f.grams_per_millilitre,f.cooking_factor,f.food_category,f.version,
+            f.source_note, f.grams_per_millilitre,f.cooking_factor,f.food_category,f.version,f.portion_rules,
             jsonb_object_agg(n.id, fn.value_per_100g ORDER BY n.sort_order)
               FILTER (WHERE n.id IS NOT NULL) AS nutrient_values,
             COALESCE((SELECT jsonb_object_agg(u.unit_id, u.grams_per_unit)
@@ -508,7 +521,7 @@ export async function getFood(client, id) {
     sourceReference: row.source_reference, sourceNote: row.source_note,
     gramsPerMillilitre: row.grams_per_millilitre === null ? null : Number(row.grams_per_millilitre),
     cookingFactor: row.cooking_factor == null ? null : Number(row.cooking_factor),
-    foodCategory: row.food_category, version: row.version,
+    foodCategory: row.food_category, version: row.version, ...(Object.keys(row.portion_rules??{}).length?{portionRules:row.portion_rules}:{}),
     gramsPerUnit: Object.fromEntries(Object.entries(row.grams_per_unit ?? {}).map(([key, value]) => [key, Number(value)])),
     aliases: row.aliases ?? [], nutrientsPer100g: names,
   };

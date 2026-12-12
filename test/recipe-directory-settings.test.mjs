@@ -61,11 +61,12 @@ test('quick service and yield PATCH reuse editor transactions, conversions and h
   for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
   const h='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',food='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   await db.exec(`INSERT INTO households(id,name) VALUES('${h}','Synthetic'),('${other}','Other');
-    INSERT INTO foods(id,canonical_name,source) VALUES('${food}','Test ingredient','manual');
+    INSERT INTO foods(id,canonical_name,source,food_category) VALUES('${food}','Test ingredient','manual','Féculents');
     INSERT INTO food_nutrients(food_id,nutrient_id,value_per_100g) VALUES('${food}','energy_kcal',100);`);
   const original={householdId:h,name:'Synthetic dish',yield:{amount:4,unitId:'portion'},productionType:'none',mealMoments:['lunch'],
     lines:[{foodId:food,quantity:100,unitId:'g'},{foodId:food,quantity:200,unitId:'g'},{foodId:food,quantity:300,unitId:'g'}]};
   let recipe=await createRecipe(pool,validateRecipeInput(original).data);
+  assert.deepEqual(recipe.lines.map(line=>line.suggestedServingPart),['starch','starch','starch']);
   const config={servingMode:'three',yield:{amount:6,unitId:'piece'},lineParts:['main','starch','vegetables'],cookingFactors:{main:1,starch:2}};
   const request={householdId:h,version:recipe.version,productionType:'batch_cooking',mealMoments:['dinner'],configuration:config};
   async function patch(body){

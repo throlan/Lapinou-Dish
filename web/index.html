@@ -172,7 +172,7 @@
           <button type="button" class="secondary calendar-print-button" id="print-calendar">Imprimer la semaine</button>
           <span class="muted">Prévu · les consommations réelles seront journalisées séparément</span>
         </div>
-        <p id="calendar-copy-message" role="status"></p>
+        <p id="calendar-copy-message" role="status"></p><p id="calendar-portion-message" role="status"></p>
         <div id="calendar-energy-alerts" class="calendar-energy-alerts" role="status" aria-live="polite" hidden></div>
         <nav id="calendar-day-picker" class="calendar-day-picker" aria-label="Jour du calendrier sur téléphone"></nav>
         <div class="calendar-layout">
@@ -203,7 +203,7 @@
             </div>
             <details class="recipe-advanced-filters"><summary>Plus de filtres <span id="recipe-advanced-count"></span></summary><div id="recipe-advanced-controls">
               <label>Suivi en stock<select id="recipe-stock-tracking-filter"><option value="">Toutes les recettes</option><option value="none">Sans suivi en stock</option></select></label>
-              <label>Type de service<select id="recipe-service-filter"><option value="">Tous les services</option><option value="original">Pièces / portions</option><option value="whole">Ensemble · grammes estimés</option><option value="separate">Viande et légumes + féculents</option><option value="three">Protéines, légumes et féculents séparés</option></select></label>
+              <label>Mode de portionnement<select id="recipe-service-filter"><option value="">Tous les modes</option><option value="piece">Pièce</option><option value="whole">1 service</option><option value="separate">2 services</option><option value="three">3 services</option><option value="ambiguous">Mode à vérifier</option><option value="original">Recettes originales</option></select></label>
               <label>Fiches à afficher<select id="recipe-missing-filter"><option value="">Toutes les fiches</option><option value="any">Toute donnée à compléter</option><option value="nutrition">Calcul nutritionnel incomplet</option><option value="nutrition-planned">Nutrition incomplète · au calendrier ce mois et après</option><option value="instructions">Instructions absentes</option><option value="image">Photo absente</option></select></label>
             </div></details>
             <div id="recipe-active-filters" class="recipe-active-filters" aria-label="Filtres actifs"></div>
@@ -212,6 +212,7 @@
           <div class="recipe-results">
             <div class="recipe-display-toolbar" aria-label="Affichage des recettes">
               <div class="recipe-view-switch" role="group" aria-label="Vue des recettes"><button type="button" class="secondary" id="recipe-view-grid" aria-pressed="true">Grille</button><button type="button" class="secondary" id="recipe-view-list" aria-pressed="false">Liste</button></div>
+              <button type="button" class="secondary" id="open-bulk-portioning" hidden>Modifier les modes en masse</button>
               <details class="recipe-display-options"><summary>Affichage</summary><div>
                 <label id="recipe-columns-label">Recettes par ligne<select id="recipe-columns"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>
                 <label>Recettes par page<select id="recipe-per-page"><option value="12">12</option><option value="24">24</option><option value="48">48</option><option value="96">96</option></select></label>
@@ -385,8 +386,8 @@
         <fieldset class="attendee-fieldset"><legend>Qui sera présent ?</legend><div id="meal-attendees" class="attendee-list"></div></fieldset>
         <label class="occasion-toggle"><input type="checkbox" name="isOccasion"> Repas exceptionnel, hors quotas — utiliser l’épargne</label>
         <section id="occasion-fields" class="hidden occasion-fields"><label>Nom de l’occasion<input name="occasionTitle" maxlength="200" placeholder="Ex. Raclette, vin blanc et tiramisu"></label><div id="occasion-energy" class="planned-amounts"></div><p class="hint">Estime les kcal par personne. Ce repas ne sera pas plafonné par créneau et sera déduit de la réserve.</p></section>
-        <section id="regular-meal-fields"><div class="line-heading"><h3>Recettes et quantités par personne</h3><button type="button" class="secondary" id="recalculate-portions">Recalculer les portions</button><button type="button" class="secondary" id="add-planned-item">+ Plat principal</button><div id="planned-addition-actions" class="planned-addition-actions"></div></div>
-        <div id="planned-items" class="planned-items"></div></section>
+        <section id="regular-meal-fields"><div class="line-heading"><h3>Recettes et quantités par personne</h3><button type="button" class="secondary" id="recalculate-portions">Recalculer les portions</button><button type="button" class="secondary" id="add-planned-item">+ Plat principal</button><div id="planned-addition-actions" class="planned-addition-actions"></div></div><label><input type="checkbox" name="adaptComposition"> Adapter les ingrédients des plats configurés aux convives</label>
+        <div id="planned-items" class="planned-items"></div><div id="meal-composition-preview" aria-live="polite"></div></section>
         <label>Note (facultatif)<textarea name="notes" rows="2" maxlength="1000" placeholder="Ex. à décongeler la veille"></textarea></label>
         <p id="meal-message" class="form-message" role="status"></p>
         <div class="meal-actions"><button type="button" class="secondary hidden" id="delete-meal">Supprimer</button><button type="button" class="secondary hidden" id="duplicate-meal">Dupliquer</button><span></span><button type="button" class="secondary" id="cancel-meal">Annuler</button><button type="button" id="save-meal" class="primary">Enregistrer le repas</button></div>
@@ -427,7 +428,7 @@
           <button type="button" class="secondary" id="find-external-nutrition">Chercher hors Ciqual</button>
           <div id="nutrition-matches" class="nutrition-matches" aria-live="polite"></div>
         </section>
-        <fieldset id="food-measures"><legend>Cuisson et mesures utiles</legend><p class="hint">Renseigne uniquement les mesures utiles à cet aliment. Une pesée personnelle prime sur une moyenne ; un champ vide peut être sans objet. Une mesure connue calcule les autres : c. à café 5 ml, c. à soupe 15 ml, scoop 60 ml, cup 240 ml. Les valeurs calculées se mettent à jour avec leur référence ; tu peux saisir une mesure propre au produit pour les remplacer.</p><div class="food-conversion-row"><label>Poids cuit pour 1 g cru (coefficient)<input name="cookingFactor" type="number" min="0.000001" max="10" step="any" placeholder="Ex. 2,5 pour le riz ; 0,587 pour les crevettes"></label><label>Densité (g/ml)<input name="gramsPerMillilitre" type="number" min="0.001" step="any" placeholder="Si connue"></label><label>Poids d'une c. à café (g)<input name="tspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'une c. à soupe (g)<input name="tbspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'un scoop de 60 ml (g)<input name="scoopGrams" type="number" min="0.001" step="any" placeholder="Pesée du doseur à ras"></label><label>Poids d'une cup américaine de 240 ml (g)<input name="cupGrams" type="number" min="0.001" step="any" placeholder="Mesuré ou calculé"></label><label>Poids d'une pièce (g)<input name="pieceGrams" type="number" min="0.001" step="any" placeholder="Si applicable"></label></div>
+        <details id="food-portion-settings"><summary>Pas d’arrondi pour les portions</summary><div id="food-portion-units"></div></details><fieldset id="food-measures"><legend>Cuisson et mesures utiles</legend><p class="hint">Renseigne uniquement les mesures utiles à cet aliment. Une pesée personnelle prime sur une moyenne ; un champ vide peut être sans objet. Une mesure connue calcule les autres : c. à café 5 ml, c. à soupe 15 ml, scoop 60 ml, cup 240 ml. Les valeurs calculées se mettent à jour avec leur référence ; tu peux saisir une mesure propre au produit pour les remplacer.</p><div class="food-conversion-row"><label>Poids cuit pour 1 g cru (coefficient)<input name="cookingFactor" type="number" min="0.000001" max="10" step="any" placeholder="Ex. 2,5 pour le riz ; 0,587 pour les crevettes"></label><label>Densité (g/ml)<input name="gramsPerMillilitre" type="number" min="0.001" step="any" placeholder="Si connue"></label><label>Poids d'une c. à café (g)<input name="tspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'une c. à soupe (g)<input name="tbspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'un scoop de 60 ml (g)<input name="scoopGrams" type="number" min="0.001" step="any" placeholder="Pesée du doseur à ras"></label><label>Poids d'une cup américaine de 240 ml (g)<input name="cupGrams" type="number" min="0.001" step="any" placeholder="Mesuré ou calculé"></label><label>Poids d'une pièce (g)<input name="pieceGrams" type="number" min="0.001" step="any" placeholder="Si applicable"></label></div>
         <p id="food-measure-comparisons" class="hint" role="status"></p></fieldset>
         <details class="food-secondary"><summary>Comment les conversions sont utilisées</summary><p class="hint">Pour la whey sans poids de dosette ni densité renseignés, 1 scoop de 60 ml est estimé à 30 g (plage indiquée : 25–35 g). Une pesée propre à l’aliment reste prioritaire.</p>
         <p class="hint">Le coefficient estime seulement le poids servi après cuisson : 300 g crus × 0,587 ≈ 176 g cuits. Les valeurs nutritionnelles et la liste de courses restent fondées sur la quantité crue. Les menus existants ne sont recalculés que sur demande explicite.</p>
@@ -456,6 +457,26 @@
         <label>Nom de la catégorie<input name="name" maxlength="80" required placeholder="Ex. Skyr ou Whey"></label>
         <p id="food-category-message" class="form-message" role="status"></p>
         <div class="form-actions"><button type="button" class="secondary" id="cancel-food-category">Annuler</button><button type="submit" class="primary">Créer la catégorie</button></div>
+      </form>
+    </dialog>
+    <dialog id="bulk-portioning-dialog">
+      <form method="dialog" id="bulk-portioning-form">
+        <h2>Modifier les modes de portionnement</h2>
+        <label>Appliquer un mode aux fiches sélectionnées
+          <select id="bulk-portioning-mode">
+            <option value="">Choisir un mode</option>
+            <option value="piece">Pièce</option><option value="whole">1 service</option>
+            <option value="separate">2 services</option><option value="three">3 services</option>
+          </select>
+        </label>
+        <div id="bulk-portioning-recipes"></div>
+        <p id="bulk-portioning-message" role="status"></p>
+        <div id="bulk-portioning-preview" aria-live="polite"></div>
+        <div class="form-actions">
+          <button type="submit" class="secondary" id="close-bulk-portioning">Fermer</button>
+          <button type="button" class="secondary" id="preview-bulk-portioning">Voir l’aperçu</button>
+          <button type="button" class="primary" id="apply-bulk-portioning" disabled>Appliquer</button>
+        </div>
       </form>
     </dialog>
     <dialog id="bulk-food-edit-dialog" class="bulk-food-delete-dialog bulk-food-edit-dialog" aria-labelledby="bulk-food-edit-title">
@@ -559,6 +580,8 @@
           <fieldset id="serving-configuration">
             <legend>Portions dans le calendrier</legend>
             <label>Service<select name="servingMode"><option value="original">Proportions du rendement de la recette (pièces / portions)</option><option value="whole">Préparation servie ensemble — grammes estimés</option><option value="separate">Viande et légumes ensemble, féculents à part — grammes estimés</option><option value="three">Viande, légumes et féculents séparés — grammes estimés</option></select></label>
+            <div class="form-actions"><button type="button" class="secondary" id="suggest-portioning">Suggérer un mode</button><button type="button" class="secondary" id="apply-portioning-suggestion" hidden>Appliquer la suggestion</button></div>
+            <p id="portioning-suggestion-status" class="hint" role="status"></p>
             <p id="serving-assignment-status" class="hint hidden" role="status"></p>
             <p class="hint">Le poids cuit estimé se règle dans la fiche de chaque aliment. Les quantités de la recette restent crues ; une préparation maison déjà cuite ne reçoit pas de second coefficient.</p>
           </fieldset>
@@ -584,6 +607,6 @@
       </form>
     </dialog>
     <script type="module" src="/install-app.js?v=0.3.17"></script>
-    <script type="module" src="/app.js?v=0.18.17"></script>
+    <script type="module" src="/app.js?v=0.19.0"></script>
   </body>
 </html>

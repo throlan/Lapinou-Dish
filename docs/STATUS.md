@@ -1,5 +1,9 @@
 # État du projet — 19 novembre 2026
 
+## Portionnement par ingrédient — travail en cours
+
+La 0.18.17 reste la référence stable. L’intégration locale ajoute les règles d’ingrédients, les aperçus dans l’éditeur et « Choisir les repas », la composition partagée avec les opérations de cuisine et la modification en masse des modes. Le [journal du portionnement](SESSION-2026-12-11-nutrition.md) décrit le périmètre.
+
 ## Rééquilibrage journalier par étapes — 0.17.4
 
 Correction du 20 novembre : chaque retrait de dessert entier est évalué séparément, puis le total est recalculé avant de considérer le suivant. Le retrait n’est proposé que s’il réduit strictement l’écart absolu à la cible journalière. Le même contrôle s’applique à chaque pas de 10 g de féculents séparés. À distance égale, les quantités sont conservées ; entre deux retraits aussi proches, le plus petit est privilégié. Un petit dépassement résiduel reste visible au lieu d’une réduction qui éloignerait davantage de la cible. Aucune tolérance calorique arbitraire ni seuil protéique ajouté.

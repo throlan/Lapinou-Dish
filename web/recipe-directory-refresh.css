@@ -57,3 +57,16 @@
  @media(max-width:650px){.recipe-filters{padding:.8rem}.recipe-primary-filters{grid-template-columns:1fr 1fr;gap:.65rem}.recipe-primary-filters>label:last-child{grid-column:1/-1}#recipe-advanced-controls{grid-template-columns:1fr}.recipe-card .recipe-title-row h3{font-size:1.45rem}.recipe-card .recipe-image-badges{inset:.55rem}.recipe-list-view .recipe-card .recipe-row-header{grid-template-columns:120px minmax(0,1fr);gap:.5rem .8rem;padding:.8rem}.recipe-list-view .recipe-card .recipe-card-visual{width:120px;grid-row:1/3}.recipe-list-view .recipe-card .recipe-card-actions{grid-column:1/-1;max-width:none}.recipe-list-view .recipe-card .recipe-title-row h3{font-size:1.15rem}.recipe-list-view .recipe-card .recipe-image-badges{inset:.3rem}.recipe-list-view .recipe-image-badges span{font-size:.65rem;padding:.25rem .35rem}}
  @media(prefers-reduced-motion:reduce){.recipe-card-visual>img{transition:none}.recipe-card:hover .recipe-card-visual>img{transform:none}}
 }
+
+#bulk-portioning-recipes {
+  display: grid;
+  gap: .4rem;
+  max-height: 35vh;
+  overflow: auto;
+  margin-block: .75rem;
+}
+#bulk-portioning-recipes label {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+}

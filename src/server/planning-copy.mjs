@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {lockHouseholdInventory} from './ingredient-stock.mjs';
-import {validatePlannedMeal,savePlannedMealInTransaction} from './planning.mjs';
+import {validatePlannedMeal,savePlannedMealInTransaction,plannedCompositionToken} from './planning.mjs';
 import {validPlanningDate,shiftPlanningDate} from '../../web/planning-periods.js';
 
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -50,12 +50,29 @@ async function operation(pool,householdId,requestId,payload,create){
   const result=await create(client);
   await client.query('INSERT INTO planning_operations(household_id,request_id,payload,result) VALUES($1,$2,$3::jsonb,$4::jsonb)',[householdId,requestId,JSON.stringify(payload),JSON.stringify(result)]);
   await client.query('COMMIT');return result;
- }catch(e){await client.query('ROLLBACK');if(e.code==='23503')return {error:'invalid-planned-reference'};if(e.message.startsWith('planning-')||e.message.startsWith('copy-')||e.planningError)return {error:e.message,...(e.conflicts?{conflicts:e.conflicts}:{})};throw e;}finally{client.release();}
+ }catch(e){await client.query('ROLLBACK');if(e.code==='23503')return {error:'invalid-planned-reference'};if(e.message.startsWith('planning-')||e.message.startsWith('copy-')||e.planningError)return {error:e.message,...(e.conflicts?{conflicts:e.conflicts}:{}),...(e.slot?{slot:e.slot}:{})};throw e;}finally{client.release();}
 }
-async function writeMeals(client,householdId,meals){
- const conflicts=await conflictsFor(client,householdId,meals);if(conflicts.length)fail('planning-slot-unavailable',{conflicts});
- const mealIds=[];for(const {data} of meals){const valid=validatePlannedMeal(data);if(valid.error)fail(valid.error,{planningError:true});const saved=await savePlannedMealInTransaction(client,null,valid.data,true);if(saved.error)fail(saved.error,{planningError:true});mealIds.push(saved.id);}
- return {mealIds};
+async function writeMeals(client,householdId,meals,{preview=false,day=false}={}){
+ const conflicts=await conflictsFor(client,householdId,meals);
+ if(conflicts.length)fail('planning-slot-unavailable',{conflicts});
+ const mealIds=[],previews=[],portionWarnings=[];
+ for(const {data} of meals){
+  const valid=validatePlannedMeal(data);
+  if(valid.error)fail(valid.error,{planningError:true});
+  if(day&&!preview&&valid.data.adaptComposition&&!valid.data.compositionToken){
+   fail('composition-preview-required',{planningError:true,slot:data.slot});
+  }
+  const options=day?{...valid.data,adaptWholeServingGroup:true}:valid.data;
+  const saved=await savePlannedMealInTransaction(client,null,options,!preview&&!valid.data.compositionToken);
+  if(saved.error)fail(saved.error,{planningError:true,slot:data.slot});
+  if(!preview&&valid.data.compositionToken&&plannedCompositionToken(saved)!==valid.data.compositionToken){
+   fail('composition-preview-stale',{planningError:true,slot:data.slot});
+  }
+  mealIds.push(saved.id);
+  if(preview)previews.push({...saved,compositionToken:plannedCompositionToken(saved)});
+  if(saved.portionWarnings)portionWarnings.push(...saved.portionWarnings);
+ }
+ return preview?{meals:previews}:{mealIds,...(portionWarnings.length?{portionWarnings}:{})};
 }
 export function copyPlanningPeriod(pool,input){
  return operation(pool,input.householdId,input.requestId,input,async client=>{
@@ -70,13 +87,35 @@ export function addPlanningSelection(pool,input){
  return operation(pool,input.householdId,input.requestId,{meal:input.meal,targets},client=>writeMeals(client,input.householdId,normalized));
 }
 
-export function addPlanningDay(pool, input) {
- const {householdId, date, meals, requestId} = input ?? {};
+function dayEntries(input) {
+ const {householdId, date, meals} = input ?? {};
  if (!uuid(householdId) || !validPlanningDate(date) || !Array.isArray(meals) ||
      !meals.length || meals.length > 4 || new Set(meals.map(meal => meal?.slot)).size !== meals.length ||
      meals.some(meal => !['breakfast', 'lunch', 'snack', 'dinner'].includes(meal?.slot))) {
-  return Promise.resolve({error:'invalid-planning-day'});
+  return {error:'invalid-planning-day'};
  }
- const entries = meals.map(meal => ({data:{...meal, householdId, mealDate:date, isOccasion:false}}));
- return operation(pool, householdId, requestId, {date, meals}, client => writeMeals(client, householdId, entries));
+ return {entries:meals.map(meal=>({data:{...meal,householdId,mealDate:date,isOccasion:false}}))};
+}
+
+export function addPlanningDay(pool,input){
+ const parsed=dayEntries(input);
+ if(parsed.error)return Promise.resolve(parsed);
+ const {householdId,date,meals,requestId}=input;
+ return operation(pool,householdId,requestId,{date,meals},client=>writeMeals(client,householdId,parsed.entries,{day:true}));
+}
+
+export async function previewPlanningDay(pool,input){
+ const parsed=dayEntries(input);
+ if(parsed.error)return parsed;
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  await lockHouseholdInventory(client,input.householdId);
+  return await writeMeals(client,input.householdId,parsed.entries,{preview:true,day:true});
+ }catch(error){
+  if(error.planningError||error.conflicts)return {error:error.message,slot:error.slot,conflicts:error.conflicts};
+  throw error;
+ }finally{
+  try{await client.query('ROLLBACK');}finally{client.release();}
+ }
 }

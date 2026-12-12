@@ -1,5 +1,9 @@
 # Cahier produit Lapinou Dish
 
+## Portionnement par ingrédient — travail en cours
+
+Le [chantier du portionnement](SESSION-2026-12-11-nutrition.md) prévoit quatre modes indépendants de la catégorie culinaire et conserve la recette d’origine pour la cuisine libre.
+
 ## Rééquilibrage quotidien — 0.17.4
 
 Chaque réduction proposée doit rapprocher de la cible journalière : dessert entier, nouveau total, puis féculents séparés par pas de 10 g si utile. Les retraits qui éloignent davantage sont évités ; l’écart résiduel reste affiché. Aperçu et confirmation restent obligatoires, sans modification au déploiement.

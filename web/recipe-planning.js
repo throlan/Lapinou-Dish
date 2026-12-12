@@ -11,8 +11,17 @@ function modal(title){
 }
 export function mealCookingRecipes(meal,recipes){
  const found=new Map();for(const item of meal.items??[]){if(!item.recipe)continue;const id=item.recipe.parentRecipeId??item.recipeId;
-  if(!found.has(id))found.set(id,recipes.find(r=>r.id===id)??{id,name:item.recipe.parentRecipeName??item.recipe.name});
- }return [...found.values()];
+  if(!found.has(id))found.set(id,recipes.find(r=>r.id===id)??{id,name:item.recipe.parentRecipeName??item.recipe.name,yield:item.recipe.yield});
+ }
+ const roots=[...found.values()];
+ return roots.map(recipe=>{
+  if(roots.filter(other=>other.name===recipe.name).length===1)return {...recipe,label:recipe.name};
+  const amounts=meal.items.filter(item=>item.recipeId===recipe.id).flatMap(item=>item.amounts??[]);
+  const total=amounts.reduce((sum,amount)=>sum+Number(amount.quantity),0);
+  const people=amounts.map(amount=>meal.attendees?.find(person=>person.id===amount.personId)?.displayName).filter(Boolean);
+  const weight=total.toLocaleString('fr-FR',{maximumFractionDigits:5})+(recipe.yield?.unitId?' '+recipe.yield.unitId:'');
+  return {...recipe,label:[recipe.name,weight,...new Set(people)].join(' · ')};
+ });
 }
 export function createRecipePlanning({api,getHousehold,getAdditions,onPlan,onCook,onCopied}){
  async function browse(recipe,today){
@@ -64,7 +73,7 @@ export function createRecipePlanning({api,getHousehold,getAdditions,onPlan,onCoo
  function cook(meal,recipes){
   const roots=mealCookingRecipes(meal,recipes);if(!roots.length)return;
   const ui=modal('Cuisiner depuis le calendrier'),recipe=node('select'),scope=node('select'),summary=node('div',null,'cooking-scope-summary');recipe.setAttribute('aria-label','Recette à cuisiner');scope.setAttribute('aria-label','Période à cuisiner');
-  for(const r of roots)recipe.add(new Option(r.name,r.id));for(const [id,text] of [['meal','Ce repas uniquement'],['week','Cette semaine'],['fortnight','Cette semaine et la suivante'],['month','Ce mois']])scope.add(new Option(text,id));
+  for(const r of roots)recipe.add(new Option(r.label,r.id));for(const [id,text] of [['meal','Ce repas uniquement'],['week','Cette semaine'],['fortnight','Cette semaine et la suivante'],['month','Ce mois']])scope.add(new Option(text,id));
   ui.body.append(label('Recette',recipe),label('Préparer pour',scope),summary,node('small','Seules les quantités de cette recette, dans cette combinaison, sont regroupées. Le stock disponible et les lots minimums sont pris en compte. La liste de courses conserve sa période.'));ui.submit.textContent='Ouvrir la fiche Cuisiner';let loaded=null,sequence=0;
   async function load(){const seq=++sequence;loaded=null;ui.submit.disabled=true;ui.message.textContent='Calcul des besoins…';const period=cookingPeriod(meal.mealDate,scope.value);summary.textContent='Du '+display(period.start)+' au '+display(period.end);
    try{const result=await api('/api/planning/meals/'+meal.id+'/cooking?householdId='+encodeURIComponent(getHousehold().id)+'&recipeId='+recipe.value+'&scope='+scope.value);if(seq!==sequence||!ui.d.isConnected)return;loaded=result;

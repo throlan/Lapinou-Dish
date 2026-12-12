@@ -25,6 +25,15 @@ test('three-part plate reallocates to starch and vegetables, then leaves unused 
   close(q[0],120);close(q[1],200);close(q[2],400);
 });
 
+test('three-part plate uses the personal cooked-weight cap and recomputes energy from the served quantities',()=>{
+  const plate=rows(['main','starch','vegetables'],[{fish:1.25},{starch:1},{vegetables:1}],[1.5,1.2,.3]);
+  const result=cappedMealPortions(plate,550,undefined,{plateTotal:360});
+  assert.deepEqual(quantities(result),[120,80,160]);
+  assert.equal(result.estimatedKcal,324);
+  assert.match(result.warnings.join(' '),/poids cuit total/);
+  assert.ok(plate.every(row=>!Object.hasOwn(row,'quantity')));
+});
+
 test('only the actual calories of extras are reserved before sizing a plate',()=>{
   const plate=rows(['main','starch','vegetables'],[{meat:1},{starch:1},{vegetables:1}],[1,1,.5]);
   plate.forEach(row=>row.budgetFraction=.25);

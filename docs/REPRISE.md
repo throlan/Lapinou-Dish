@@ -1,5 +1,9 @@
 # Cahier de reprise — 29 novembre 2026
 
+## Portionnement par ingrédient — travail en cours
+
+Le chantier local sur `fix/nutrition-portioning-engine` s’appuie sur la 0.18.17. Voir le [journal de reprise du portionnement](SESSION-2026-12-11-nutrition.md) pour les parcours et les travaux en cours.
+
 La 0.18.15 ouvre le choix de la combinaison pour les desserts et sauces à variantes du déjeuner et du dîner dans « Choisir les repas ». Le solde, les destinataires et l’enregistrement utilisent la déclinaison confirmée. Annuler conserve le choix précédent. Aucune migration.
 
 La 0.18.14 ajoute le filtre « Sans suivi en stock » dans les filtres avancés des recettes. Dans Courses & stocks → Liste de courses → Achats et stock des produits, « En stock » affiche les aliments dont la quantité réelle est strictement positive. Chaque ligne permet de corriger cette quantité en grammes, y compris à zéro, sur place. Les seuils de commande sont gérés séparément. Aucune migration.
