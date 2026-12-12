@@ -24,8 +24,9 @@
   .nav-button:hover { color:var(--accent); background:#f9edf4; }
   .nav-button.active { color:var(--accent); background:#f2dce9; font-weight:650; }
   .app-back { align-self:flex-start; }
-  .connection { margin-top:auto; display:block; font-size:12px; color:var(--muted); }
-  .connection.error { color:#a82046; }
+  .topbar-status { margin-top:auto; display:grid; gap:4px; font-size:12px; color:var(--muted); }
+  .topbar-status .connection { display:block; color:inherit; }
+  .topbar-status .connection.error { color:#a82046; }
   .mobile-nav { display:none; }
   .app-install-trigger { align-self:stretch; }
   .install-app-dialog { width:min(560px,calc(100vw - 28px)); overflow:auto; }
@@ -220,7 +221,7 @@
     .topbar { position:relative; inset:auto; width:100%; height:auto; overflow:visible; padding:18px 24px 12px; display:grid; grid-template-columns:1fr auto auto; gap:12px 20px; border:0; border-bottom:1px solid var(--line); }
     .topbar nav { grid-column:1/-1; grid-row:2; flex-direction:row; flex-wrap:wrap; gap:5px; }
     .nav-button { padding:10px 12px; }
-    .connection { margin:0; align-self:center; }
+    .topbar-status { margin:0; align-self:center; }
     .app-back { justify-self:end; }
     .app-install-trigger { grid-column:1/-1; grid-row:3; justify-self:start; }
     .dashboard-layout { grid-template-columns:1fr; }
@@ -237,7 +238,6 @@
     main { padding:22px 14px 38px; }
     .topbar { grid-template-columns:1fr auto; padding:14px 14px 10px; gap:10px; }
     .brand { font-size:19px; }
-    .connection { grid-row:2; grid-column:1/-1; font-size:12px; }
     .topbar nav { display:none; }
     .topbar .app-install-trigger { display:none; }
     .mobile-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); position:fixed; z-index:6; inset:auto 0 0; padding:8px 6px calc(8px + env(safe-area-inset-bottom,0px)); background:var(--panel); border-top:1px solid var(--line); box-shadow:0 -5px 20px #37233908; gap:3px; }
@@ -475,7 +475,8 @@
     .topbar .nav-icon { font-size:20px; }
     .topbar .app-back { align-self:center; width:50px; font-size:0; padding:0; }
     .topbar .app-back::before { content:'←'; font-size:19px; }
-    .topbar .connection { display:none; }
+    .topbar-status { margin-top:auto; align-self:stretch; text-align:center; font-size:10px; }
+    .topbar-status .connection { display:none; }
     .topbar .app-install-trigger { align-self:stretch; font-size:10px; padding:5px; }
     .dashboard-day { grid-template-columns:68px repeat(4,minmax(0,1fr)); }
     .dashboard-meal { grid-template-columns:34px minmax(0,1fr); gap:2px 5px; }
@@ -489,7 +490,7 @@
     .topbar { position:relative; inset:auto; width:100%; height:auto; padding:12px 14px; display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; gap:9px; border:0; border-bottom:1px solid var(--line); }
     .topbar .brand { font-size:19px; margin-right:auto; }
     .topbar .brand-mark { width:39px; height:39px; }
-    .topbar nav,.topbar .app-install-trigger,.topbar .connection { display:none; }
+    .topbar nav,.topbar .app-install-trigger,.topbar-status { display:none; }
     .topbar .app-back { align-self:center; }
     .intro { margin-bottom:13px; }
     .mobile-nav { background:var(--panel); box-shadow:0 -4px 18px #3821460d; }
