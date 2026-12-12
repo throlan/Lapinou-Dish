@@ -4,6 +4,7 @@ import { handleRequest } from '../src/server/app.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import packageInfo from '../package.json' with { type: 'json' };
 
 test('home page loads the application module as a versioned same-origin asset', async () => {
   const response = {
@@ -18,6 +19,7 @@ test('home page loads the application module as a versioned same-origin asset', 
   assert.match(response.headers['Content-Type'], /^text\/html/);
   assert.match(response.body, /<script type="module" src="\/app\.js\?v=[0-9.]+"><\/script>/);
   assert.match(response.body, /id="protein-targets-form"/);
+  assert.ok(response.body.includes(`<span class="app-version">Version ${packageInfo.version}</span>`));
   const scriptResponse = {
     status: 200,
     headers: {},

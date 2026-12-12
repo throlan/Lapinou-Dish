@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
     <link rel="stylesheet" href="/style.css?v=0.18.14">
-    <link rel="stylesheet" href="/editorial.css?v=0.18.6"><link rel="stylesheet" href="/recipe-directory-refresh.css?v=0.7.0">
+    <link rel="stylesheet" href="/editorial.css?v=0.19.1"><link rel="stylesheet" href="/recipe-directory-refresh.css?v=0.7.0">
       <link rel="stylesheet" href="/recipe-editor-dialog.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-choices.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-planning.css?v=0.12.1">
@@ -30,7 +30,10 @@
         <button class="nav-button" data-view="shopping"><span class="nav-icon" aria-hidden="true">▤</span><span>Courses & stocks</span></button>
         <button class="nav-button" data-view="admin"><span class="nav-icon" aria-hidden="true">⚙</span><span>Administration</span></button>
       </nav>
-      <span class="connection" id="connection">Connexion…</span>
+      <div class="topbar-status">
+        <span class="connection" id="connection">Connexion…</span>
+        <span class="app-version">Version {{APP_VERSION}}</span>
+      </div>
       <button type="button" class="secondary app-install-trigger" data-install-app>Installer l’app</button>
     </header>
     <nav class="mobile-nav" aria-label="Navigation mobile">

@@ -45,6 +45,7 @@ import { addStockLot, cancelStockLot, completeRoutine, deleteOrderLink, getRouti
 import { parseRecipeArchive, parseRecipeText } from '../domain/recipe-import.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import packageInfo from '../../package.json' with { type: 'json' };
 import { fileURLToPath } from 'node:url';
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web');
@@ -121,7 +122,9 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
         response.setHeader('Content-Type', staticFile[1]);
         response.setHeader('Cache-Control', 'no-store, max-age=0, no-transform');
         response.writeHead(200);
-        return response.end(contents);
+        return response.end(url.pathname === '/'
+          ? contents.toString('utf8').replace('{{APP_VERSION}}', packageInfo.version)
+          : contents);
       } catch {
         response.setHeader('Content-Type', 'application/json; charset=utf-8');
         return send(response, 500, { error: 'page-unavailable' });
