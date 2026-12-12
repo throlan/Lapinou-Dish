@@ -59,7 +59,7 @@ export async function syncServingParts(client, id, data) {
       [childId,data.householdId,`${data.name} — ${label}`,data.description,weight,part === 'main' ? data.recipeType : 'accompaniment',data.productionType,data.mealMoments,id,part]);
     await client.query('DELETE FROM recipe_lines WHERE recipe_id=$1', [childId]);
     for (const [index, line] of data.lines.filter(line => line.servingPart === part).entries()) {
-      await client.query('INSERT INTO recipe_lines(id,recipe_id,food_id,quantity,unit_id,sort_order,ingredient_recipe_id,cooking_factor,cooking_state) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)', [randomUUID(),childId,line.foodId,line.quantity,line.unitId,index,line.recipeId??null,line.cookingState==='legacy'?null:line.cookingFactor??null,line.cookingState??'legacy']);
+      await client.query('INSERT INTO recipe_lines(id,recipe_id,food_id,quantity,unit_id,sort_order,ingredient_recipe_id,cooking_factor,cooking_state,portion_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)', [randomUUID(),childId,line.foodId,line.quantity,line.unitId,index,line.recipeId??null,line.cookingState==='legacy'?null:line.cookingFactor??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})]);
     }
   }
   const added = childParts.filter(part => !old.rows.some(row=>row.serving_part === part.part));

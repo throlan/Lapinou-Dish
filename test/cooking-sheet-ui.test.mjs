@@ -189,3 +189,16 @@ test('cooking a scheduled extra scales its planned portions and confirms the sam
  // Reopening ordinary cooking must restore its editable mode and quantity.
  ui.open(4,'2026-11-15',undefined,'free');assert.equal(ui.form.elements.quantity.value,'4');assert.equal(ui.form.elements.quantity.readOnly,false);assert.equal(ui.$('#cook-mode').disabled,false);
 });
+
+test('the cooking selector distinguishes contributions with the same recipe name', async()=>{
+  const {mealCookingRecipes}=await import('../web/recipe-planning.js');
+  const first={id:'a',name:'Riz adapté',yield:{unitId:'g'}};
+  const second={...first,id:'b'};
+  const meal={attendees:[{id:'p1',displayName:'Premier'},{id:'p2',displayName:'Second'}],items:[
+    {recipeId:first.id,recipe:first,amounts:[{personId:'p1',quantity:210}]},
+    {recipeId:second.id,recipe:second,amounts:[{personId:'p2',quantity:240}]},
+  ]};
+  assert.deepEqual(mealCookingRecipes(meal,[]).map(recipe=>recipe.label),[
+    'Riz adapté · 210 g · Premier','Riz adapté · 240 g · Second',
+  ]);
+});

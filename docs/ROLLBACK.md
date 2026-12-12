@@ -1,5 +1,11 @@
 # Images versionnées et retour arrière
 
+## Portionnement par ingrédient — travail en cours
+
+Les tags publics `0.18.17` et `v0.18.17` correspondent à `ghcr.io/throlan/lapinou-dish@sha256:93340dca151ddf707f9c96886311f3abac6c3c66ba072e8a3f111eb263931b2c`. Le premier lot local décrit dans le [journal du portionnement](SESSION-2026-12-11-nutrition.md) ne comporte aucune migration. Le retour applicatif utilise ce digest. Pour un futur lot avec migration, vérifier la compatibilité des données avant tout retour d’image et restaurer, si nécessaire, la sauvegarde de la base réalisée avant migration.
+
+L’intégration locale ajoute `20261211_food_portion_rules.sql` et `20261211_recipe_portion_rules.sql`. Les valeurs par défaut sont vides. Les compositions adaptées utilisent les tables existantes des recettes, menus et stocks. Un retour à la 0.18.17 laisse les deux colonnes en base et continue de lire les compositions déjà planifiées. Les règles et l’aperçu ne sont accessibles qu’avec l’image de la refonte. La colonne générée par `20261211_recipe_portioning_mode.sql` classe les modes sans changer les données d’origine et peut rester en base lors du retour applicatif.
+
 ## Objectif explicite — 0.17.3
 
 Aucune migration. L’objectif est stocké dans les réglages existants du profil ; une ancienne image peut l’ignorer et inférer à nouveau l’objectif depuis le poids et le rythme. Un retour d’image ne restaure pas les anciennes cibles. Historiques et menus conservés ; aucun digest historique modifié.

@@ -33,7 +33,15 @@ export function selectedRecipeLines(recipe,selection){
   if(foodId===null&&group.allowNone){lines[group.lineIndex]=null;labels.push(`${group.label} : sans`);continue;}
   const option=group.options.find(o=>o.foodId===foodId);
   if(!option)return {error:'invalid-choice-selection'};
-  lines[group.lineIndex]={...option,servingPart:lines[group.lineIndex].servingPart};labels.push(`${group.label} : ${option.foodName||'ingrédient choisi'}`);
+  const {servingPart,portionRule}=lines[group.lineIndex];
+  lines[group.lineIndex]={...option,servingPart,...(portionRule?{portionRule}:{})};labels.push(`${group.label} : ${option.foodName||'ingrédient choisi'}`);
+ }
+ const indexes=new Map();
+ for(const [index,line] of lines.entries())if(line)indexes.set(index,indexes.size);
+ for(const line of lines)if(line?.portionRule?.behavior==='proportional'){
+  const referenceIndex=indexes.get(line.portionRule.referenceIndex);
+  if(referenceIndex===undefined)return {error:'invalid-portion-rule-reference'};
+  line.portionRule={...line.portionRule,referenceIndex};
  }
  return {lines:lines.filter(Boolean),labels};
 }

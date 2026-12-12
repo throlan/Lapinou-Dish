@@ -23,7 +23,7 @@ export function cookingYield(recipe) {
     : productionRecipe(recipe)?.yield;
 }
 
-const stockPrecision = quantity => Math.round(quantity * 1000) / 1000;
+const stockPrecision = quantity => Math.round(quantity * 100000) / 100000;
 
 export function suggestedServingQuantities(group, recipe) {
   return (recipe.servingParts ?? []).map(part=>({recipeId:part.id,servingPart:part.servingPart,

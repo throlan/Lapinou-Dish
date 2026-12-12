@@ -417,5 +417,10 @@ export function cappedMealPortions(proposals,budget,plateRatios=DEFAULT_PLATE_RA
     row.quantity = minimum;
     restoredMainServings.push(row);
   }
-  return {proposals:rows,warnings:[...warnings],volume,restoredMainServings,proportionsApplied:plates.length>0,estimatedKcal:total(),withinBudget:!validBudget||total()<=budget+1e-6,proteinKnown:rows.every(row=>!row.quantity||row.proteinG!=null)};
+  const incompatibleConstraints = volume.conflicts.some(code => code !== 'unknown-served-weight') ||
+    (!strictEnergy && plates.some(({members}) => members.some(row => {
+      const starchLoad = row.servingPart === 'starch' ? loads(row).starch : 0;
+      return starchLoad > 0 && (row.quantity ?? 0) * starchLoad < 80 - 1e-5;
+    })));
+  return {proposals:rows,warnings:[...warnings],volume,restoredMainServings,incompatibleConstraints,proportionsApplied:plates.length>0,estimatedKcal:total(),withinBudget:!validBudget||total()<=budget+1e-6,proteinKnown:rows.every(row=>!row.quantity||row.proteinG!=null)};
 }

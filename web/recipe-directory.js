@@ -32,7 +32,8 @@ export function filterRecipeDirectory(recipes, filters) {
   const query = normalize(filters.query ?? '');
   return recipes.filter(recipe => {
     if(filters.validation==='validated'&&!recipe.reviewValidated||filters.validation==='unvalidated'&&recipe.reviewValidated)return false;
-    if (filters.service && recipeServiceMode(recipe)!==filters.service) return false;
+    if (filters.service === 'original' && recipeServiceMode(recipe) !== 'original') return false;
+    if (filters.service && filters.service !== 'original' && recipePortioningMode(recipe) !== filters.service) return false;
     if (filters.stockTracking === 'none' && (recipe.productionType ?? 'none') !== 'none') return false;
     if (filters.type && (recipe.recipeType ?? 'dish') !== filters.type) return false;
     if (filters.moment === 'untagged' && recipe.mealMoments?.length) return false;
@@ -93,6 +94,20 @@ export const recipeServiceChoices=[['original','Pièces / portions'],['whole','E
 export function recipeServiceMode(recipe){
   return !recipe.separateStarch?'original':recipe.servingParts?.some(part=>part.servingPart==='vegetables')?'three':recipe.servingParts?.some(part=>part.servingPart==='starch')?'separate':'whole';
 }
+
+export const recipePortioningLabels = Object.freeze({
+  piece: 'Pièce', whole: '1 service', separate: '2 services', three: '3 services', ambiguous: 'Mode à vérifier',
+});
+
+export function recipePortioningMode(recipe) {
+  if (Object.hasOwn(recipePortioningLabels,recipe.portioningMode)) return recipe.portioningMode;
+  const service = recipeServiceMode(recipe);
+  if (service !== 'original') return service;
+  const unit = recipe.yield?.unitId;
+  if (unit === 'piece' || unit === 'slice' || recipe.outputUnits?.piece>0 || recipe.outputUnits?.slice>0) return 'piece';
+  if (['g','kg','ml','l'].includes(unit)) return 'whole';
+  return 'ambiguous';
+}
 export function recipeDisplayPreferences(value={}){
   return {view:value?.view==='list'?'list':'grid',columns:[1,2,3,4].includes(Number(value?.columns))?Number(value.columns):2,perPage:[12,24,48,96].includes(Number(value?.perPage))?Number(value.perPage):12};
 }
@@ -108,4 +123,24 @@ export function fillCookingFactorOptions(select,value,document,customChoices=[])
   for(const preset of customChoices){const factor=String(preset.factor),existing=[...select.options].find(option=>option.value===factor);if(existing){existing.textContent+=` · ${preset.targetFoodName}`;continue;}const option=document.createElement('option');option.value=factor;option.textContent=`${preset.targetFoodName} — ×${factor.replace('.',',')}`;select.append(option);}
   if(![...cookingFactorChoices.map(([factor])=>Number(factor)),...customChoices.map(preset=>Number(preset.factor))].some(factor=>factor===Number(value))){const option=document.createElement('option');option.value=String(value);option.textContent='×'+String(value).replace('.',',')+' — coefficient conservé';select.append(option);}
   select.value=String(value);
+}
+
+export function suggestRecipePortioning({yieldUnit,recipeType,name,instructions,ingredients}) {
+  const text=normalize(instructions??'');
+  const servings=ingredients.map(ingredient=>{
+    if(ingredient.suggestedServingPart)return ingredient.suggestedServingPart;
+    const label=normalize(ingredient.name??'');
+    if(/^(riz|pates|quinoa|semoule|spaghettis?|penne|pommes? de terre)\b/.test(label))return 'starch';
+    if(/^(courgettes?|carottes?|brocolis?|haricots verts|endives?|choux?|poireaux?|legumes)\b/.test(label))return 'vegetables';
+    return 'main';
+  });
+  const result=mode=>({mode,parts:servings.map(part=>mode==='three'||mode==='separate'&&part==='starch'?part:'main')});
+  if(['piece','slice'].includes(yieldUnit))return result('piece');
+  if(['g','ml'].includes(yieldUnit)||/\b(one[ -]?pot|lasagnes?|gratins?)\b/.test(normalize(name??''))||
+    /\b(dans la meme casserole|servir le tout ensemble|melanger tous les ingredients)\b/.test(text))return result('whole');
+  if(['dish','salad'].includes(recipeType)&&servings.includes('main')&&servings.includes('starch')){
+    if(servings.includes('vegetables')&&/\b(trois services|trois composants separes|servir chaque composant separement)\b/.test(text))return result('three');
+    if(/\b(servir|presenter) (?:les |le )?(?:pates|riz|quinoa|feculents|semoule) (?:a part|separement)\b/.test(text))return result('separate');
+  }
+  return {mode:'ambiguous',parts:servings};
 }

@@ -1,6 +1,7 @@
+import {validatePortionRule} from '../domain/portion-quantity.mjs';
 import {checkChoiceGroups} from './recipe-choice-model.mjs';
 import {validateMethod,instructionSteps} from '../domain/recipe-method.mjs';
-import { addServingLoad, servingIngredientLoad } from './serving-limits.mjs';
+import { addServingLoad, servingIngredientLoad, suggestedIngredientService } from './serving-limits.mjs';
 import {componentErrors,loadRecipeGraph,validateRecipeGraph,recipeFraction,recipeWeight} from './recipe-ingredients.mjs';
 import { randomUUID } from 'node:crypto';
 import { calculateRecipeNutrition } from '../domain/foods.ts';
@@ -99,7 +100,21 @@ export function validateRecipeInput(input) {
     if (line.cookingFactor != null && (typeof line.cookingFactor !== 'number' || !Number.isFinite(line.cookingFactor) || line.cookingFactor <= 0 || line.cookingFactor > 10)) return {error:'invalid-cooking-factor'};
     const cookingState=line.cookingState??'legacy';
     if(!['legacy','served_raw','cooked_from_raw','already_cooked'].includes(cookingState) || (line.recipeId && cookingState!=='legacy'))return {error:'invalid-cooking-state'};
-    lines.push({ foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.cookingFactor ?? null, cookingState });
+    const portionRule=validatePortionRule(line.portionRule);
+    if (!portionRule) return {error:'invalid-portion-rule'};
+    lines.push({ ...(line.portionRule!==undefined?{portionRule}:{}), foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.cookingFactor ?? null, cookingState });
+  }
+  for (const [index,line] of lines.entries()) {
+    const seen=new Set([index]);
+    let current=line;
+    while (current.portionRule?.behavior==='proportional') {
+      const reference=current.portionRule.referenceIndex;
+      if (!lines[reference] || seen.has(reference) || lines[reference].servingPart!==line.servingPart) {
+        return {error:'invalid-portion-rule-reference'};
+      }
+      seen.add(reference);
+      current=lines[reference];
+    }
   }
   if(input.reviewValidated!==undefined&&typeof input.reviewValidated!=='boolean')return {error:'invalid-recipe-validation'};
   if(input.ratingEnabled!==undefined&&typeof input.ratingEnabled!=='boolean')return {error:'invalid-recipe-rating-setting'};
@@ -219,9 +234,9 @@ async function insertRecipe(client, id, data) {
     );
     for (const [index, line] of data.lines.entries()) {
       await client.query(
-        `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state)
-         VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10)`,
-        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy'],
+        `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state,portion_rule)
+         VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10,$11::jsonb)`,
+        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
       );
     }
     await saveChoiceGroups(client,id,data);
@@ -252,14 +267,14 @@ export async function createRecipe(pool, data) {
 }
 
 export async function listRecipes(pool, householdId) {
-  const result=await pool.query(`SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,
+  const result=await pool.query(`SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,
             EXISTS (SELECT 1 FROM recipe_images WHERE recipe_id=recipes.id) AS image_available,
             (SELECT count(*) FROM recipes siblings WHERE siblings.parent_recipe_id=recipes.parent_recipe_id AND siblings.serving_part_active) AS sibling_count,
             (SELECT parent.name FROM recipes parent WHERE parent.id=recipes.parent_recipe_id) AS parent_recipe_name,
             (SELECT parent.cooking_factors FROM recipes parent WHERE parent.id=recipes.parent_recipe_id) AS parent_cooking_factors
        FROM recipes WHERE household_id = $1 ORDER BY name, created_at DESC`,[householdId]);
   if(!result.rows.length)return [];
-  const lines=await pool.query(`SELECT l.recipe_id,l.id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.sort_order,l.serving_part,l.cooking_factor,l.cooking_state,f.cooking_factor AS food_cooking_factor,original.cooking_factor AS original_cooking_factor
+  const lines=await pool.query(`SELECT l.recipe_id,l.id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.sort_order,l.serving_part,l.cooking_factor,l.cooking_state,l.portion_rule,f.cooking_factor AS food_cooking_factor,original.cooking_factor AS original_cooking_factor
     FROM recipe_lines l JOIN recipes r ON r.id=l.recipe_id LEFT JOIN foods f ON f.id=l.food_id
     LEFT JOIN LATERAL (
       SELECT p.cooking_factor FROM (
@@ -269,7 +284,7 @@ export async function listRecipes(pool, householdId) {
     ) original ON TRUE WHERE r.household_id=$1 ORDER BY l.sort_order,l.id`,[householdId]);
   const foodIds=[...new Set([...lines.rows.map(l=>l.food_id),...result.rows.flatMap(r=>(r.choice_groups??[]).flatMap(g=>g.options.map(o=>o.foodId)))])].filter(Boolean);
   const foods=foodIds.length?await pool.query(`SELECT f.id, f.canonical_name AS name, f.brand, f.source, f.source_reference,
-            f.source_note, f.grams_per_millilitre, f.food_category,f.cooking_factor AS food_cooking_factor,
+            f.source_note, f.grams_per_millilitre, f.food_category,f.portion_rules,f.cooking_factor AS food_cooking_factor,
             jsonb_object_agg(n.id, fn.value_per_100g ORDER BY n.sort_order)
               FILTER (WHERE n.id IS NOT NULL) AS nutrient_values,
             COALESCE((SELECT jsonb_object_agg(c.unit_id, c.grams_per_unit)
@@ -293,6 +308,18 @@ async function hasRecipeReferences(client,id,householdId){
     UNION ALL SELECT 1 FROM recipe_lines WHERE ingredient_recipe_id IN (SELECT id FROM ids)
     LIMIT 1`,[householdId,id]);
   return result.rowCount>0;
+}
+
+async function hasAdaptedRecipeReferences(client,id,householdId) {
+  const result=await client.query(`WITH RECURSIVE dependent(id) AS (
+    SELECT id FROM recipes WHERE household_id=$2 AND (id=$1 OR parent_recipe_id=$1)
+    UNION
+    SELECT r.id FROM dependent d JOIN recipe_lines l ON l.ingredient_recipe_id=d.id
+    JOIN recipes r ON r.id=l.recipe_id AND r.household_id=$2
+  )
+  SELECT 1 FROM dependent d JOIN recipes r ON r.id=d.id
+  WHERE r.choice_origin ? 'adaptedFrom' LIMIT 1`,[id,householdId]);
+  return result.rows.length>0;
 }
 
 async function replaceRecipe(client,id,data){
@@ -325,9 +352,20 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
       await client.query('ROLLBACK');
       return {error:'recipe-replaced',replacementId:old.replaced_by_recipe_id};
     }
+    const previousLines=await client.query('SELECT food_id,ingredient_recipe_id,unit_id,portion_rule FROM recipe_lines WHERE recipe_id=$1 ORDER BY sort_order,id',[id]);
+    for (const [index,line] of data.lines.entries()) {
+      const previousLine=previousLines.rows[index];
+      if (line.portionRule===undefined && previousLine && previousLine.food_id===line.foodId &&
+          previousLine.ingredient_recipe_id===line.recipeId && previousLine.unit_id===line.unitId) line.portionRule=previousLine.portion_rule;
+    }
     const keys=data.separateStarch?[...new Set(data.lines.map(line=>line.servingPart??'main'))].sort().join(','):'';
     const oldKeys=old.separate_starch?Object.keys(old.serving_weights??{}).sort().join(','):'';
     const outputUnitsChanged=Object.keys({...old.output_units,...data.outputUnits}).some(unit=>unit!==data.yield.unitId&&old.output_units?.[unit]!==data.outputUnits?.[unit]);
+    if (await hasAdaptedRecipeReferences(client,id,data.householdId)) {
+      const revised=await replaceRecipe(client,id,data);
+      await client.query('COMMIT');
+      return revised;
+    }
     if(old.yield_unit_id!==data.yield.unitId || old.production_type!==data.productionType || oldKeys!==keys || outputUnitsChanged){
       if(await hasRecipeReferences(client,id,data.householdId) || (!data.separateStarch && oldKeys.includes(','))){
         const revised=await replaceRecipe(client,id,data);
@@ -349,9 +387,9 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
     await client.query('DELETE FROM recipe_lines WHERE recipe_id = $1', [id]);
     for (const [index, line] of data.lines.entries()) {
       await client.query(
-        `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state)
-         VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10)`,
-        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy'],
+        `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state,portion_rule)
+         VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10,$11::jsonb)`,
+        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
       );
     }
     await saveChoiceGroups(client,id,data);
@@ -376,7 +414,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
   if(path.includes(id))throw new Error('recipe-ingredient-cycle');
   if(context?.resolved.has(id))return context.resolved.get(id);
   const recipeResult = context ? {rows:context.recipes.has(id)?[context.recipes.get(id)]:[]} : await client.query(
-    `SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,
+    `SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,
             EXISTS (SELECT 1 FROM recipe_images WHERE recipe_id=recipes.id) AS image_available,
             (SELECT count(*) FROM recipes siblings WHERE siblings.parent_recipe_id=recipes.parent_recipe_id AND siblings.serving_part_active) AS sibling_count,
             (SELECT parent.name FROM recipes parent WHERE parent.id=recipes.parent_recipe_id) AS parent_recipe_name,
@@ -386,7 +424,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
   const row = preview&&recipeResult.rows[0]?{...recipeResult.rows[0],name:preview.name,choice_groups:[]}:recipeResult.rows[0];
   if (!row) return null;
   const linesResult = preview ? {rows:[]} : context ? {rows:context.lines.get(id)??[]} : await client.query(
-    `SELECT l.id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.sort_order,l.serving_part,l.cooking_factor,l.cooking_state,f.cooking_factor AS food_cooking_factor,original.cooking_factor AS original_cooking_factor
+    `SELECT l.id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.sort_order,l.serving_part,l.cooking_factor,l.cooking_state,l.portion_rule,f.cooking_factor AS food_cooking_factor,original.cooking_factor AS original_cooking_factor
       FROM recipe_lines l LEFT JOIN foods f ON f.id=l.food_id
       LEFT JOIN LATERAL (
         SELECT p.cooking_factor FROM (
@@ -399,12 +437,13 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
   const lines = preview ? preview.lines.map(line=>({...line})) : linesResult.rows.map((line) => ({
     id: line.id, foodId: line.food_id, recipeId:line.ingredient_recipe_id??null, quantity: Number(line.quantity), unitId: line.unit_id,
     componentId: null, variantId: null, servingPart: line.serving_part ?? 'main', cookingFactor: line.cooking_factor == null ? null : Number(line.cooking_factor),cookingState:line.cooking_state??'legacy',foodCookingFactor:line.food_cooking_factor==null?null:Number(line.food_cooking_factor),
+    portionRule:line.portion_rule??{},
     originalCookingFactor:line.original_cooking_factor==null?null:Number(line.original_cooking_factor),
   }));
   const foodIds = [...new Set([...lines.map(line=>line.foodId),...(row.choice_groups??[]).flatMap(g=>g.options.map(o=>o.foodId))])].filter(Boolean);
   const foodsResult = context ? {rows:foodIds.map(id=>context.foods.get(id)).filter(Boolean)} : foodIds.length ? await client.query(
     `SELECT f.id, f.canonical_name AS name, f.brand, f.source, f.source_reference,
-            f.source_note, f.grams_per_millilitre, f.food_category,f.cooking_factor AS food_cooking_factor,
+            f.source_note, f.grams_per_millilitre, f.food_category,f.portion_rules,f.cooking_factor AS food_cooking_factor,
             jsonb_object_agg(n.id, fn.value_per_100g ORDER BY n.sort_order)
               FILTER (WHERE n.id IS NOT NULL) AS nutrient_values,
             COALESCE((SELECT jsonb_object_agg(c.unit_id, c.grams_per_unit)
@@ -424,7 +463,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
     const nutrientsPer100g = Object.fromEntries(Object.entries(nutrients).map(([dbKey, key]) => [key, values[dbKey] == null ? null : Number(values[dbKey])]));
     return {
       id: food.id, name: food.name, aliases: [], brand: food.brand, source: food.source,
-      sourceReference: food.source_reference, category:food.food_category, nutrientsPer100g,
+      sourceReference: food.source_reference, category:food.food_category, portionRules:food.portion_rules??{}, nutrientsPer100g,
       gramsPerUnit: Object.fromEntries(Object.entries(food.grams_per_unit ?? {}).map(([key, value]) => [key, Number(value)])),
       gramsPerMillilitre: food.grams_per_millilitre == null ? null : Number(food.grams_per_millilitre),
     };
@@ -469,8 +508,11 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
     for (const child of children.rows) (child.serving_part_active?servingParts:archivedServingParts).push(await readRecipe(client,child.id,[...path,id],context));
   }
   const counted=Number(row.sibling_count)>1 && row.yield_unit_id==='g' && lines.length===1 && ['piece','slice'].includes(lines[0].unitId) ? lines[0] : null;
+  const declaredCountUnit=row.portioning_mode==='piece'&&row.yield_unit_id==='g'
+    ? ['piece','slice'].find(unit=>Number(row.output_units?.[unit])>0):null;
   const servingDisplay=counted?{unitId:counted.unitId,amount:counted.quantity,gramsPerUnit:Number(row.yield_amount)/counted.quantity,
-    ingredientName:counted.foodName??foodById.get(counted.foodId)?.name??null}:null;
+    ingredientName:counted.foodName??foodById.get(counted.foodId)?.name??null}:declaredCountUnit?{unitId:declaredCountUnit,amount:Number(row.output_units[declaredCountUnit]),
+      gramsPerUnit:Number(row.yield_amount)/Number(row.output_units[declaredCountUnit]),ingredientName:null}:null;
   if(preview&&graph)graph.set(id,{...graph.get(id),lines:lines.map(line=>({gramsPerUnit:{},...foodById.get(line.foodId),...line}))});
   const servingWeightG=recipeWeight(graph??new Map([[id,{
     yield:{amount:Number(row.yield_amount),unitId:row.yield_unit_id},outputUnits:row.output_units??{},
@@ -484,13 +526,16 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
     containsWhey,servingWeightG,energyKnown,servingDisplay,choiceGroups:(row.choice_groups??[]).map(g=>({...g,options:g.options.map(o=>({...o,foodName:foodById.get(o.foodId)?.name??o.foodName}))})),choiceInstance:row.choice_instance??false,choiceOrigin:row.choice_origin??null,
     eggServingStep:lines.length===1&&lines[0].foodId&&servingLoad.eggs>0?Number(row.yield_amount)/servingLoad.eggs:null,
     servingLoad:Object.fromEntries(Object.entries(servingLoad).map(([key,value])=>[key,value==null?null:value/Number(row.yield_amount)])),
+    portioningMode:row.portioning_mode,
     separateStarch:row.separate_starch ?? false,servingWeights:row.serving_weights ?? {},cookingFactors:row.cooking_factors ?? {main:1,starch:3},parentRecipeId:row.parent_recipe_id ?? null,parentRecipeName:row.parent_recipe_name??null,servingPart:row.serving_part ?? null,servingPartActive:row.serving_part_active??true,servingParts,archivedServingParts,imageAvailable:Boolean(row.image_available),
     id: row.id,createdByAccountId:row.created_by_account_id??null, version: Number(row.version ?? 0), name: row.name, description: row.description, instructions: row.instructions ?? '',reviewValidated:Boolean(row.review_validated),ratingEnabled:row.rating_enabled!==false,steps:row.instruction_steps??instructionSteps(row.instructions),cooking:row.cooking_details??{}, sourceUrl: row.source_url ?? null,
     recipeType: row.recipe_type ?? 'dish', productionType: row.production_type ?? 'none', mealMoments: row.meal_moments ?? [],
     recipeArchived:row.recipe_archived??false,replacedByRecipeId:row.replaced_by_recipe_id??null,outputUnits:row.output_units??{},minimumProductionAmount:Number(row.minimum_production_amount??0),minimumProductionUnitId:row.minimum_production_unit_id??row.yield_unit_id,
     yield: { amount: Number(row.yield_amount), unitId: row.yield_unit_id },
-    lines: lines.map((line, index) => ({ ...line, foodName: line.foodName??foodById.get(line.foodId)?.name ?? null, resolved: !nutrition.unresolvedLineIndexes.includes(index) })),
-    nutrition,
+    lines: lines.map((line, index) => ({ ...line, foodName: line.foodName??foodById.get(line.foodId)?.name ?? null,
+      suggestedServingPart: suggestedIngredientService(foodById.get(line.foodId)),
+      ...(foodById.get(line.foodId)?.portionRules?.[line.unitId]?{foodPortionRule:foodById.get(line.foodId).portionRules[line.unitId]}:{}), resolved: !nutrition.unresolvedLineIndexes.includes(index) })),
+    nutrition:row.choice_origin?.adaptedFrom?row.choice_origin.nutrition??nutrition:nutrition,
   };
   context?.resolved.set(id,resolved);return resolved;
 }

@@ -1,10 +1,11 @@
+import {bulkPortioning} from './bulk-portioning.mjs';
 import {recipeRequirements} from './recipe-ingredients.mjs';
 import {listHomeConsumption,readHomeConsumption,readHomeConsumptionDay,saveHomeConsumption,saveHomeConsumptionDay} from './home-consumption.mjs';
 import {validateAutomaticProfile,saveAutomaticProfile,validateActivity,saveActivity,readAutomaticActivity,recalculateAutomatic,refreshAutomaticHousehold,parisToday} from './automatic-profile.mjs';
 import {recipeReplacementRoutes} from './recipe-replacements.mjs';
 import {validateNutritionTarget,addNutritionTarget} from './nutrition-targets.mjs';
 import {planningCookingRoutes} from './planning-cooking.mjs';
-import {validatePlanningCopy,previewPlanningCopy,copyPlanningPeriod,addPlanningSelection,addPlanningDay} from './planning-copy.mjs';
+import {validatePlanningCopy,previewPlanningCopy,copyPlanningPeriod,addPlanningSelection,addPlanningDay,previewPlanningDay} from './planning-copy.mjs';
 import {recipeChoiceRoutes} from './recipe-choices.mjs';
 import {communityRoutes} from './community.mjs';
 import {accountGateway} from './accounts.mjs';
@@ -623,6 +624,22 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
         homeConsumption: await listHomeConsumption(pool, householdId, weekStart) }); }
       catch { return send(response, 500, { error: 'planning-list-failed' }); }
     }
+    if (url.pathname === '/api/planning/composition-preview' && request.method === 'POST') {
+      const body=await readJson(request);
+      if(body.error)return send(response,body.status??400,{error:body.error});
+      const validation=validatePlannedMeal({...body.value,adaptComposition:true});
+      if(validation.error)return send(response,400,validation);
+      const mealId=body.value?.mealId??null;
+      if(mealId!==null&&!isUuid(mealId))return send(response,400,{error:'invalid-meal-id'});
+      try {
+        const meal=await savePlannedMeal(pool,mealId,validation.data,{preview:true});
+        if(!meal)return send(response,404,{error:'planned-meal-not-found'});
+        if(meal.error)return send(response,409,meal);
+        return send(response,200,{meal});
+      } catch {
+        return send(response,500,{error:'composition-preview-failed'});
+      }
+    }
     if (url.pathname === '/api/planning/meals' && request.method === 'POST') {
       const body = await readJson(request);
       if (body.error) return send(response, body.status ?? 400, { error: body.error });
@@ -630,7 +647,7 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
       if (validation.error) return send(response, 400, { error: validation.error });
       try {
         const meal = await savePlannedMeal(pool, null, validation.data);
-        if (meal?.error) return send(response, meal.error==='planning-slot-unavailable'?409:400, { error: meal.error });
+        if (meal?.error) return send(response, meal.error==='planning-slot-unavailable'?409:400, { error: meal.error, ...(meal.warnings?{warnings:meal.warnings,recipeName:meal.recipeName}:{}) });
         return send(response, 201, { meal });
       } catch { return send(response, 500, { error: 'planning-save-failed' }); }
     }
@@ -661,7 +678,7 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
       try {
         const meal = await savePlannedMeal(pool, plannedMealId, validation.data);
         if (!meal) return send(response, 404, { error: 'planned-meal-not-found' });
-        if (meal.error) return send(response, meal.error==='planning-slot-unavailable'?409:400, { error: meal.error });
+        if (meal.error) return send(response, meal.error==='planning-slot-unavailable'?409:400, { error: meal.error, ...(meal.warnings?{warnings:meal.warnings,recipeName:meal.recipeName}:{}) });
         return send(response, 200, { meal });
       } catch { return send(response, 500, { error: 'planning-save-failed' }); }
     }
@@ -673,19 +690,29 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
       catch { return send(response, 500, { error: 'planning-delete-failed' }); }
     }
 
-    if(request.method==='POST'&&['/api/planning/copy-preview','/api/planning/copy','/api/planning/selection','/api/planning/day'].includes(url.pathname)){
+    if(request.method==='POST'&&['/api/planning/copy-preview','/api/planning/copy','/api/planning/selection','/api/planning/day','/api/planning/day-preview'].includes(url.pathname)){
       const body=await readJson(request);if(body.error)return send(response,body.status??400,{error:body.error});
       try{
         let result;
-        if(url.pathname==='/api/planning/day')result=await addPlanningDay(pool,body.value);
+        if(url.pathname==='/api/planning/day-preview')result=await previewPlanningDay(pool,body.value);
+        else if(url.pathname==='/api/planning/day')result=await addPlanningDay(pool,body.value);
         else if(url.pathname==='/api/planning/selection')result=await addPlanningSelection(pool,body.value);
         else {const valid=validatePlanningCopy(body.value);if(valid.error)return send(response,400,valid);result=url.pathname.endsWith('copy-preview')?await previewPlanningCopy(pool,valid.data):await copyPlanningPeriod(pool,{...valid.data,requestId:body.value.requestId,fingerprint:body.value.fingerprint});}
-        return send(response,result.error?409:url.pathname.endsWith('copy-preview')?200:201,result);
+        return send(response,result.error?409:url.pathname.endsWith('-preview')?200:201,result);
       }catch{return send(response,500,{error:'planning-copy-failed'});}
     }
     if(await planningCookingRoutes(request,response,pool,url))return;
     if(await recipeReplacementRoutes(request,response,pool,url))return;
     if(await recipeChoiceRoutes(request,response,pool,url))return;
+    if(request.method==='POST'&&url.pathname==='/api/recipes/portioning-bulk'){
+      const body=await readJson(request);
+      if(body.error)return send(response,body.status??400,{error:body.error});
+      try{
+        const result=await bulkPortioning(pool,body.value);
+        return send(response,result.error?(result.error==='invalid-bulk-portioning'?400:409):200,result);
+      }catch{return send(response,500,{error:'bulk-portioning-failed'});}
+    }
+
     if (request.method === 'POST' && url.pathname === '/api/recipes') {
       const body = await readJson(request);
       if (body.error) return send(response, body.status ?? 400, { error: body.error });

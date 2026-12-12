@@ -7,7 +7,7 @@ const types=new Map([
 ]);
 const normalize=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
-function ingredientKind(food,part){
+export function ingredientKind(food,part){
   const name=normalize(food.name).replace(/^(?:filet|blanc|escalope|steak|pave) (?:de |d['’])?/, '');
   if(/^(?:blanc|jaune) d['’](?:oeuf|œuf)|(?:oeuf|œuf), (?:blanc|jaune)/.test(name))return null;
   if (/^tofu\b/.test(name) || normalize(food.category)==='tofu') return 'tofu';
@@ -16,6 +16,13 @@ function ingredientKind(food,part){
     /^(?:poulet|dinde|veau|boeuf|bœuf|porc|agneau|canard|lapin|mouton|viande)\b/.test(name)?'meat':
     /^(?:saumon|cabillaud|thon|truite|merlu|colin|dorade|sardine|maquereau|poisson)\b/.test(name)?'fish':
     /^(?:riz|pates|pain|semoule|quinoa|pommes? de terre|bagels?)\b/.test(name)||part==='starch'&&!food.category?'starch':part==='vegetables'&&!food.category?'vegetables':null);
+}
+
+export function suggestedIngredientService(food) {
+  if (!food) return null;
+  const kind = ingredientKind(food);
+  if (kind === 'starch' || kind === 'vegetables') return kind;
+  return null;
 }
 
 export function servingIngredientLoad(line,food,factors,part){

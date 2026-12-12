@@ -176,6 +176,34 @@ test('the four day selectors recalculate totals and serve dessert to the people 
   assert.deepEqual(payload.meals.find(meal=>meal.slot==='dinner').items[1],{
     recipeId:skyrFruit.id,role:'dessert',categoryId:'dessert',amounts:[{personId:'b',quantity:1}],
   });
+
+  const configured=recipes.find(recipe=>recipe.id==='Salade');
+  configured.yield.unitId='portion';
+  configured.lines=[{portionRule:{behavior:'adjust-weight'}}];
+  const calls=[];
+  context.calculateDailyEnergy=meals=>({kcal:meals.length?345:0});
+  context.displayPortionWarnings=()=>{};
+  context.api=async(url,options)=>{
+    const data=JSON.parse(options.body);calls.push({url,data});
+    if(url.endsWith('day-preview'))return {meals:[{
+      mealDate:data.date,slot:'lunch',compositionToken:'a'.repeat(64),items:[{
+        recipe:configured,amounts:[{personId:'a',quantity:1.15}],role:'main',
+      }],
+    }]};
+  };
+  context.openDayMeals('2026-11-28',[]);
+  const [adaptForm,adaptReview]=nodes['#day-meals-choices'].children;
+  adaptForm.children[1].children[1].pick(configured);
+  assert.equal(adaptReview.children.at(-1).textContent,'Voir les portions adaptées');
+  await adaptReview.children.at(-1).handlers.click();
+  assert.equal(calls[0].url,'/api/planning/day-preview');
+  assert.equal(calls[0].data.meals[0].adaptComposition,true);
+  assert.equal(adaptReview.children.at(-1).textContent,'Enregistrer ces repas');
+  assert.match(adaptReview.children.find(child=>child.className==='day-meal-totals').children[1].children[1].textContent,/345/);
+  await adaptReview.children.at(-1).handlers.click();
+  assert.equal(calls[1].url,'/api/planning/day');
+  assert.equal(calls[1].data.meals[0].compositionToken,'a'.repeat(64));
+
 });
 
 test('composition reloads the exact recipe and never falls back to a named bowl without saved choices',async()=>{

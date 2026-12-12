@@ -3,7 +3,7 @@ import {availableRecipeStock} from './recipe-ingredients.mjs';
 import {loadPreparationStockIdentity} from './preparation-stock-identity.mjs';
 import {lockHouseholdInventory} from './ingredient-stock.mjs';
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-const clean=value=>Math.round(value*1000)/1000;
+const clean=value=>Math.round(value*100000)/100000;
 export function validatePreparationCount(input){
   if(!input||!uuid(input.householdId)||!uuid(input.recipeId)||!Number.isFinite(input.quantity)||input.quantity<0||input.quantity>100000000
     ||!Number.isFinite(input.expectedQuantity)||Math.abs(input.expectedQuantity)>100000000)return {error:'invalid-preparation-count'};

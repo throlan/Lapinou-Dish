@@ -1,5 +1,6 @@
+import {adaptPlannedItems} from './planned-composition.mjs';
 import {mealStockReadiness} from './meal-stock-readiness.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readRecipe } from './recipes.mjs';
 import { lockHouseholdInventory } from './ingredient-stock.mjs';
 import { parisToday } from './automatic-profile.mjs';
@@ -9,6 +10,9 @@ const slots = new Set(['breakfast', 'lunch', 'dinner', 'snack', 'evening_snack']
 export function validatePlannedMeal(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'invalid-body' };
   if (!isUuid(input.householdId)) return { error: 'invalid-household-id' };
+  if (input.compositionToken!=null && (typeof input.compositionToken!=='string' || !/^[a-f0-9]{64}$/.test(input.compositionToken))) {
+    return {error:'invalid-composition-token'};
+  }
   if (!isDate(input.mealDate)) return { error: 'invalid-meal-date' };
   if (!slots.has(input.slot)) return { error: 'invalid-meal-slot' };
   const notes = typeof input.notes === 'string' ? input.notes.trim() : '';
@@ -51,7 +55,7 @@ export function validatePlannedMeal(input) {
     if (amounts.length) items.push({ recipeId: item.recipeId, role, categoryId, amounts });
   }
   if (!isOccasion && !items.length) return { error: 'planned-items-required' };
-  return { data: { householdId: input.householdId, mealDate: input.mealDate, slot: input.slot, notes, attendeeIds, items, isOccasion, occasionTitle, occasionEnergy,...(input.requireEmptySlot===true?{requireEmptySlot:true}:{}) } };
+  return { data: { householdId: input.householdId, mealDate: input.mealDate, slot: input.slot, notes, attendeeIds, items, isOccasion, occasionTitle, occasionEnergy,...(input.compositionToken?{compositionToken:input.compositionToken}:{}),...(input.adaptComposition===true?{adaptComposition:true}:{}),...(input.requireEmptySlot===true?{requireEmptySlot:true}:{}) } };
 }
 
 export async function listPlannedMeals(pool,householdId,weekStart){
@@ -76,7 +80,7 @@ export async function listPlannedRecipeIds(pool, householdId, fromDate) {
        SELECT l.ingredient_recipe_id FROM used u JOIN recipe_lines l ON l.recipe_id=u.recipe_id
        WHERE l.ingredient_recipe_id IS NOT NULL
      )
-     SELECT DISTINCT COALESCE(r.parent_recipe_id,r.id) AS recipe_id
+     SELECT DISTINCT COALESCE((r.choice_origin->>'adaptedFrom')::uuid,COALESCE(r.parent_recipe_id,r.id)) AS recipe_id
      FROM used u JOIN recipes r ON r.id=u.recipe_id AND r.household_id=$1
      ORDER BY recipe_id`,
     [householdId, fromDate],
@@ -84,12 +88,28 @@ export async function listPlannedRecipeIds(pool, householdId, fromDate) {
   return result.rows.map(row => row.recipe_id);
 }
 
-export async function savePlannedMeal(pool,id,data) {
+export function plannedCompositionToken(meal) {
+  return createHash('sha256').update(JSON.stringify(meal.items.map(item=>[
+    item.recipe.choiceOrigin?.adaptedFrom?item.recipe.choiceOrigin.key:item.recipeId,
+    item.recipe.version,item.role,item.categoryId,item.amounts,
+    item.recipe.nutrition.perYieldUnit,item.recipe.energyKnown,
+  ]))).digest('hex');
+}
+
+export async function savePlannedMeal(pool,id,data,{preview=false}={}) {
  const client=await pool.connect();
  try {
   await client.query('BEGIN');await lockHouseholdInventory(client,data.householdId);
   const saved=await savePlannedMealInTransaction(client,id,data);
-  await client.query(saved?.error||!saved?'ROLLBACK':'COMMIT');return saved;
+  if (saved?.items && data.adaptComposition && (preview||data.compositionToken)) {
+    const seal=plannedCompositionToken(saved);
+    if (!preview && seal!==data.compositionToken) {
+      await client.query('ROLLBACK');
+      return {error:'composition-preview-stale'};
+    }
+    if (preview) saved.compositionToken=seal;
+  }
+  await client.query(preview||saved?.error||!saved?'ROLLBACK':'COMMIT');return saved;
  }catch(error){await client.query('ROLLBACK');if(error.code==='23503')return {error:'invalid-planned-reference'};throw error;}finally{client.release();}
 }
 
@@ -116,8 +136,10 @@ export async function savePlannedMealInTransaction(client,id,data,idOnly=false) 
     if(data.mealDate>=parisToday()&&recipes.rows.some(recipe=>recipe.retired))return {error:'recipe-archived'};
     const combinations=new Map();
     for(const row of recipes.rows){const origin=row.choice_origin;if(!origin?.templateId)continue;if(combinations.has(origin.templateId)&&combinations.get(origin.templateId)!==origin.key){return {error:'one-recipe-combination-per-meal'};}combinations.set(origin.templateId,origin.key);}
+    const composition = data.adaptComposition ? await adaptPlannedItems(client,data) : {items:data.items};
+    if (composition.error) return composition;
     const normalizedItems = [];
-    for (const item of data.items) {
+    for (const item of composition.items) {
       const recipe = await client.query('SELECT id,yield_amount,separate_starch FROM recipes WHERE id=$1',[item.recipeId]);
       if (recipe.rows[0]?.separate_starch) {
         const parts = await client.query('SELECT id,serving_part,yield_amount FROM recipes WHERE parent_recipe_id=$1 AND serving_part_active',[item.recipeId]);
@@ -155,7 +177,7 @@ export async function savePlannedMealInTransaction(client,id,data,idOnly=false) 
       }
     }
     const saved = idOnly ? {id:mealId} : await readPlannedMeal(client, { id: mealId }, data.householdId);
-    return saved;
+    return composition.warnings?.length?{...saved,portionWarnings:composition.warnings}:saved;
 }
 
 export async function deletePlannedMeal(pool,id,householdId){
@@ -236,7 +258,7 @@ export async function readPlannedMeal(client, meal, householdId) {
   for (const item of itemsResult.rows) {
     const [recipe, amounts] = await Promise.all([
       readRecipe(client, item.recipe_id),
-      client.query('SELECT person_id, quantity FROM planned_amounts WHERE planned_item_id = $1', [item.id]),
+      client.query('SELECT person_id, quantity FROM planned_amounts WHERE planned_item_id = $1 ORDER BY person_id', [item.id]),
     ]);
     items.push({
       id: item.id, recipeId: item.recipe_id, role: item.role ?? 'main', categoryId:item.category_id||item.role||'main', recipe,

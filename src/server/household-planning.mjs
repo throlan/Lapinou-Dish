@@ -138,7 +138,7 @@ export function validateProductionInput(input) {
     || (input.extraProductionId != null && !isUuid(input.extraProductionId))) return { error: 'invalid-production' };
   if (split && (!Array.isArray(input.servingQuantities) || input.servingQuantities.length < 2 || input.servingQuantities.length > 3
     || input.servingQuantities.some(part => !part || !isUuid(part.recipeId) || !Number.isFinite(part.quantity)
-      || part.quantity < 0 || part.quantity > 100000 || Math.abs(part.quantity * 1000 - Math.round(part.quantity * 1000)) > 0.000001)
+      || part.quantity < 0 || part.quantity > 100000 || Math.abs(part.quantity * 100000 - Math.round(part.quantity * 100000)) > 0.000001)
     || new Set(input.servingQuantities.map(part => part.recipeId)).size !== input.servingQuantities.length
     || !input.servingQuantities.some(part => part.quantity > 0))) return {error:'invalid-production-parts'};
   if((input.plannedStart!=null||input.plannedEnd!=null)&&(!isDate(input.plannedStart)||!isDate(input.plannedEnd)
@@ -219,7 +219,7 @@ export async function addStockLot(pool, input) {
       // and ingredient deductions use each child's requested grams below.
       const total=Object.values(requestedParts).reduce((sum,value)=>sum+value,0);
       const base=parts.rows.reduce((sum,part)=>sum+Number(part.yield_amount),0);
-      quantity=Math.min(100000,Math.max(0.001,Math.round(total/base*Number(recipe.rows[0].yield_amount)*1000)/1000));
+      quantity=Math.min(100000,Math.max(0.00001,Math.round(total/base*Number(recipe.rows[0].yield_amount)*100000)/100000));
     }
     const targets=requestedParts
       ? parts.rows.filter(part=>requestedParts[part.id]>0).map(part=>({id:part.id,factor:requestedParts[part.id]/Number(part.yield_amount)}))

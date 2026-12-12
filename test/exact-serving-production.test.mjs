@@ -96,10 +96,11 @@ test('two-part production is atomic, sums shared ingredients and accepts a zero 
 test('production part input rejects missing services, duplicate ids, invalid amounts and all-zero batches',()=>{
   const input={householdId:randomUUID(),recipeId:randomUUID(),producedOn:'2026-10-19',servingQuantities:[{recipeId:randomUUID(),quantity:600},{recipeId:randomUUID(),quantity:300}]};
   assert.equal(validateProductionInput(input).error,undefined);
+  assert.equal(validateProductionInput({...input,servingQuantities:input.servingQuantities.map(p=>({...p,quantity:1.23456}))}).error,undefined);
   for(const servingQuantities of [[],null,[input.servingQuantities[0]],Array(2).fill(input.servingQuantities[0]),
     input.servingQuantities.map(p=>({...p,quantity:0})),input.servingQuantities.map(p=>({...p,quantity:-1})),
     input.servingQuantities.map(p=>({...p,quantity:NaN})),input.servingQuantities.map(p=>({...p,quantity:100001})),
-    input.servingQuantities.map(p=>({...p,quantity:1.2345}))])assert.ok(validateProductionInput({...input,servingQuantities}).error);
+    input.servingQuantities.map(p=>({...p,quantity:1.234567}))])assert.ok(validateProductionInput({...input,servingQuantities}).error);
 });
 
 test('retired recipe parts do not block current production or create phantom lots',async()=>{

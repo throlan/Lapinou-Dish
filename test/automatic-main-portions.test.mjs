@@ -207,3 +207,18 @@ test('lunch and dinner keep one whole main when a cap or missing conversion woul
   context.calculate([snack],['a'],{date:'2026-12-07',slot:'snack',quiet:true});
   assert.equal(Number(snack.amounts.a),0);
 });
+
+test('recalculating an infeasible existing meal retains saved servings and explains the conflict',()=>{
+  const recipe={id:'burger',name:'Burger',yield:{amount:4,unitId:'piece'},servingWeightG:1920,
+    nutrition:{perYieldUnit:{energyKcal:510,proteinG:25}}};
+  const people=[{id:'a',displayName:'Profil fictif',energy:1300}];
+  const context={...planner,servedGramsPerUnit,format:String,state:{recipes:[recipe],people,servingCaps:{a:{plateTotal:450}}},
+    allPlanningRecipes:()=>[recipe],latestProfile:person=>({dailyEnergyKcal:person.energy})};
+  addIndividualMealItemRule(context);
+  runInNewContext(source.slice(start,end)+'\nglobalThis.calculate=applyAutomaticPortions;',context);
+  const item={recipeId:recipe.id,role:'main',amounts:{a:'3'}};
+  const savedMeal={items:[{...item,amounts:[{personId:'a',quantity:2}]}]};
+  const warnings=context.calculate([item],['a'],{date:'2026-12-11',slot:'lunch',quiet:true,savedMeal});
+  assert.equal(item.amounts.a,'2');
+  assert.match(warnings.join(' '),/contraintes de portion incompatibles.*portions enregistrées sont conservées/);
+});
