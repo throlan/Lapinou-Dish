@@ -1,0 +1,40 @@
+/* Food editor: all values remain in one form; only the panel scrolls. */
+#food-dialog{width:min(920px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;overflow:hidden}
+#food-dialog #food-form{display:flex;flex-direction:column;max-height:calc(100dvh - 34px);padding:0;margin:0;overflow:hidden}
+#food-dialog .dialog-heading{flex:none;padding:14px 20px;margin:0;border-bottom:1px solid var(--line)}
+#food-dialog .dialog-heading h2{font-size:clamp(1.3rem,2.2vw,1.7rem)}
+#food-dialog .dialog-heading .icon-button{width:36px;height:36px;padding:0}
+#food-dialog .food-editor-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 20px;border-bottom:1px solid var(--line);flex:none}
+#food-dialog .food-editor-tabs button{min-width:0;padding:8px 6px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-weight:600;white-space:normal;line-height:1.2}
+#food-dialog .food-editor-tabs button[aria-selected="true"]{color:var(--accent);border-color:#dfbdd2;background:#f3e1ec}
+#food-dialog .food-editor-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#food-dialog .food-editor-body{padding:16px 20px;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#food-dialog [hidden]{display:none!important}
+#food-dialog .food-editor-grid,#food-dialog .food-conversion-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+#food-dialog .food-editor-general{grid-template-columns:repeat(2,minmax(0,1fr))}
+#food-dialog #food-form .nutrient-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#food-dialog #food-form label{gap:4px;font-size:.84rem;margin:0;min-width:0}
+#food-dialog #food-form input:not([type="checkbox"]),#food-dialog #food-form select{min-height:36px;padding:6px 9px;border-radius:7px;font-size:.9rem}
+#food-dialog #food-form fieldset{margin:16px 0 0;padding:0;border:0;border-radius:0;min-width:0}
+#food-dialog #food-form legend,#food-dialog #food-form h3{margin:0 0 9px;padding:0;font-size:.9rem;font-weight:650;color:var(--text)}
+#food-dialog #food-form [data-food-panel]>fieldset:first-child{margin-top:0}
+#food-dialog #food-measures>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#food-dialog #nutrition-completion{display:flex;flex-direction:column;align-items:flex-start;gap:6px;border:0;padding:0;margin:14px 0 0}
+#food-dialog #nutrition-matches{width:100%;margin:0}
+#food-dialog #nutrition-matches:empty,#food-dialog .hint:empty,#food-dialog .muted:empty,#food-dialog .form-message:empty{display:none}
+#food-dialog [data-measure-hint]{font-size:.74rem;line-height:1.25;color:var(--muted)}
+#food-dialog #food-measure-comparisons{font-size:.8rem;margin:10px 0 0}
+#food-dialog #food-shopping-details>label{max-width:380px}
+#food-dialog .food-editor-footer{flex:none;border-top:1px solid var(--line);padding:10px 20px;background:var(--panel)}
+#food-dialog .food-editor-footer .form-actions{display:flex;justify-content:flex-end;gap:8px;margin:0}
+#food-dialog .food-editor-footer p:not(:empty){font-size:.8rem;margin:0 0 8px;max-height:72px;overflow:auto}
+#food-dialog #food-form #food-correction-context:not(:empty){padding:0 0 0 8px}
+@media(max-width:650px){
+  #food-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  #food-dialog #food-form{max-height:calc(100dvh - 18px)}
+  #food-dialog .dialog-heading,#food-dialog .food-editor-body,#food-dialog .food-editor-footer{padding:12px}
+  #food-dialog .food-editor-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:6px 12px}
+  #food-dialog .food-editor-grid,#food-dialog .food-conversion-row,#food-dialog #food-form .nutrient-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #food-dialog #food-form input:not([type="checkbox"]),#food-dialog #food-form select{font-size:16px;min-height:40px}
+}
+@media(max-width:360px){#food-dialog .food-editor-general{grid-template-columns:1fr}}

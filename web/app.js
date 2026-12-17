@@ -8,6 +8,7 @@ import {createApiClient} from './api-client.js';
 import {createRecipePlanning} from './recipe-planning.js';
 import {createRecipeChoices,recipeCanBeComposed} from './recipe-choices.js';
 import {createRecipeEditorDialog} from './recipe-editor-dialog.js';
+import {createFoodEditorDialog} from './food-editor-dialog.js';
 import {recipePermissions} from './recipe-permissions.js';
 import {createRecipeMethodEditor} from './recipe-method-editor.js';
 import {renderCookingMethod} from './cooking-method-view.js';
@@ -33,6 +34,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { offset: 0, limit: 50, query: '', foodCategory: '', missingField: '', onlyIncomplete: false, total: 0, household: null, selectedFoodIds:new Set(), mealAdditions:[], productionTypes:[], productionTypesHouseholdId:null, debounce: null, editingRecipeId: null, editingFoodFromRecipe: false, editingFoodFromShopping: false, editingOrderLinkId: null, importingDraftId: null, generateImportedImage: false, people: [], recipes: [], plannedRecipeIds: [], plannedRecipeLookupError: null, preparations: [], calendarWeekStart: null, calendarMealId: null, calendarMeals: [], routines: [], ingredients: [], reserveOverview: null, calendarReserveOverview: null, proteinTargets: {}, mealOccasionEnergy: {}, openShoppingStores: new Set(), openShoppingProducts: new Set() };
 const recipeEditorDialog=createRecipeEditorDialog(document);
+const foodEditorDialog=createFoodEditorDialog(document);
 const recipeMethodEditor=createRecipeMethodEditor(document.querySelector('#recipe-method-editor'),document.querySelector('#recipe-form'));
 const accountUI=createAccountUI({api,onSession:session=>{state.account=session.account??null;}});
 const replacePlannedRecipe=createRecipeReplacements({api,getHousehold:()=>state.household,onApplied:async count=>{await Promise.all([refreshShopping(),refreshCalendar(),refreshDashboard()]);showMessage($('#extra-production-plan-message'),count+' repas actualisés. Besoins et liste de courses recalculés.',true);}});
@@ -1833,7 +1835,7 @@ function renderFoodPortionRules(form,rules={},readOnly=false){
   const panel=$('#food-portion-settings'),units=$('#food-portion-units');
   if(!panel||!units)return;
   form.dataset.foodPortionRules=JSON.stringify(rules);
-  panel.hidden=readOnly;panel.open=false;
+  foodEditorDialog.setAvailable('portioning',!readOnly);
   units.replaceChildren(...[['g','Grammes'],['ml','Millilitres'],['piece','Pièces']].map(([unit,text])=>{
     const label=document.createElement('label');
     const input=document.createElement('input');input.type='number';input.min='0.00001';input.step='any';
@@ -1852,17 +1854,17 @@ async function openFoodEditor(id = null, { searchExternal = false, fromRecipe = 
   renderFoodPortionRules(form);
   delete form.dataset.foodMeasuredValues;
   form.dataset.correctionRecipeId=correctionRecipe?.id??'';
-  form.querySelectorAll('details').forEach(details=>{details.open=false;});
+  foodEditorDialog.select('general');
   $('#food-correction-context').textContent=correctionRecipe?'Correction pour « '+correctionRecipe.name+' ». Les apports seront actualisés après enregistrement.':'';
   form.dataset.purchaseUnitReady = String(Boolean(state.household));
   form.dataset.purchaseUnitExists = 'false';
   form.dataset.shoppingSettingsReady='false';form.dataset.shoppingSettingsDirty='false';
   const shoppingSettings=$('#food-shopping-settings');shoppingSettings.disabled=!state.household;
-  $('#food-shopping-settings-status').textContent=state.household?'Magasin, catégorie et format partagés par toutes les vues.':'Crée un foyer pour régler les courses.';
+  $('#food-shopping-settings-status').textContent=state.household?'':'Crée un foyer pour régler les courses.';
   const purchaseSettings = $('#food-purchase-unit-settings');
   purchaseSettings.classList.toggle('hidden', !state.household);
   purchaseSettings.disabled = !state.household;
-  $('#food-purchase-unit-status').textContent = state.household ? 'Réglage propre au foyer ; les unités des recettes restent inchangées.' : 'Crée un foyer pour définir une unité d’achat.';
+  $('#food-purchase-unit-status').textContent = state.household ? '' : 'Crée un foyer pour définir une unité d’achat.';
   delete form.dataset.officialReadonly;delete form.dataset.originalCanonical;
   form.querySelector('[type=submit]').textContent='Enregistrer';
   for(const name of ['name','brand','foodCategory','aliases','energyKcal','proteinG','carbohydrateG','fatG','fibreG','gramsPerMillilitre','cookingFactor','tspGrams','tbspGrams','scoopGrams','cupGrams','pieceGrams'])if(form.elements[name])form.elements[name].disabled=false;
@@ -1946,9 +1948,9 @@ async function openFoodEditor(id = null, { searchExternal = false, fromRecipe = 
   if(state.account?.role!=='manager'){ $('#food-shopping-settings').disabled=true;$('#food-purchase-unit-settings').disabled=true;}
   foodPurchaseMode(form);updateFoodMeasureComparisons();
   form.elements.purchaseMode.disabled=form.dataset.purchaseUnitReady!=='true'||state.account?.role!=='manager';
-  $('#food-shopping-details').classList.toggle('hidden',!state.household);
+  foodEditorDialog.setAvailable('shopping',Boolean(state.household));
   $('#food-dialog').showModal();
-  if(focusField&&form.elements[focusField]){const field=form.elements[focusField];field.closest('details')?.setAttribute('open','');field.focus();field.scrollIntoView({block:'center'});}
+  if(focusField&&form.elements[focusField]){const field=form.elements[focusField];foodEditorDialog.reveal(field);field.focus();field.scrollIntoView({block:'nearest'});}
   if (id && searchExternal) $('#find-external-nutrition').click();
 }
 function showFoodShoppingUnit(form){
@@ -1967,7 +1969,7 @@ function updateFoodMeasureComparisons(editingField=null){
     const input=form.elements[name];if(name!==editingField)input.value=item.value==null?'':String(item.value);
     let hint=input.parentElement.querySelector('[data-measure-hint]');
     if(!hint){hint=document.createElement('small');hint.dataset.measureHint='true';hint.className='hint';input.parentElement.append(hint);}
-    hint.textContent=item.derived?'Calculé depuis '+foodMeasureLabels[item.source]:item.value==null?'Facultatif':'Valeur saisie · prioritaire';
+    hint.textContent=item.derived?'Calculé depuis '+foodMeasureLabels[item.source]:'';
     input.dataset.derived=String(item.derived);
   }
   const differences=foodMeasureComparisons(Object.fromEntries(Object.entries(derived).map(([name,item])=>[name,item.value])));
@@ -2104,7 +2106,8 @@ $('#food-form').addEventListener('submit', async (event) => {
   const purchaseFields = ['purchaseSingularLabel', 'purchasePluralLabel', 'purchaseCoveredQuantity'];
   const hasPurchaseUnit = form.elements.purchaseMode.value==='named';
   if (form.dataset.purchaseUnitReady === 'true' && hasPurchaseUnit && purchaseFields.some(name => !form.elements[name].value.trim())) {
-    $('#food-purchase-unit-status').textContent = 'Renseigne le nom au singulier, le pluriel et la quantité contenue, ou choisis « Quantité par paquet » pour retirer l’unité nommée.';
+    foodEditorDialog.select('shopping');
+    $('#food-purchase-unit-status').textContent = 'Renseigne le singulier, le pluriel et la quantité contenue.';
     return;
   }
   const payload = {

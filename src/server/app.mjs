@@ -50,6 +50,8 @@ import { fileURLToPath } from 'node:url';
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web');
 const staticFiles = new Map([
+  ['/food-editor-dialog.js', ['food-editor-dialog.js', 'text/javascript; charset=utf-8']],
+  ['/food-editor-dialog.css', ['food-editor-dialog.css', 'text/css; charset=utf-8']],
   ['/recipe-editor-dialog.js', ['recipe-editor-dialog.js', 'text/javascript; charset=utf-8']],
   ['/recipe-editor-dialog.css', ['recipe-editor-dialog.css', 'text/css; charset=utf-8']],
   ['/', ['index.html', 'text/html; charset=utf-8']],

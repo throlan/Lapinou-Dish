@@ -16,6 +16,7 @@
       <link rel="stylesheet" href="/recipe-editor-dialog.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-choices.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-planning.css?v=0.12.1">
+      <link rel="stylesheet" href="/food-editor-dialog.css?v=1">
   </head>
   <body>
     <header class="topbar">
@@ -411,13 +412,22 @@
         <button type="submit" class="primary">Créer les copies</button>
       </form>
     </dialog>
-    <dialog id="food-dialog">
+    <dialog id="food-dialog" aria-labelledby="food-dialog-title">
       <form id="food-form" method="dialog">
-        <div class="dialog-heading"><div><p class="eyebrow">FICHE ALIMENT</p><h2 id="food-dialog-title">Nouvel aliment</h2></div><button class="icon-button" value="cancel" formnovalidate aria-label="Fermer">×</button></div>
+        <div class="dialog-heading"><h2 id="food-dialog-title">Nouvel aliment</h2><button class="icon-button" value="cancel" formnovalidate aria-label="Fermer">×</button></div>
         <input type="hidden" name="id">
-        <label>Nom canonique<input name="name" required maxlength="200"></label>
+        <div class="food-editor-tabs" role="tablist" aria-label="Fiche aliment">
+          <button type="button" id="food-tab-general" role="tab" data-food-tab="general" aria-controls="food-panel-general" aria-selected="true" tabindex="0">Général</button>
+          <button type="button" id="food-tab-measures" role="tab" data-food-tab="measures" aria-controls="food-panel-measures" aria-selected="false" tabindex="-1">Cuisson et mesures</button>
+          <button type="button" id="food-tab-portioning" role="tab" data-food-tab="portioning" aria-controls="food-panel-portioning" aria-selected="false" tabindex="-1">Portionnement</button>
+          <button type="button" id="food-tab-shopping" role="tab" data-food-tab="shopping" aria-controls="food-panel-shopping" aria-selected="false" tabindex="-1">Courses</button>
+        </div>
+        <div class="food-editor-body">
+        <section id="food-panel-general" role="tabpanel" data-food-panel="general" aria-labelledby="food-tab-general">
+        <div class="food-editor-grid food-editor-general">
+        <label>Nom de l’aliment<input name="name" required maxlength="200"></label>
         <label>Catégorie alimentaire<input name="foodCategory" list="food-category-options" maxlength="80" placeholder="Ex. Légumes, Féculents, Whey"><datalist id="food-category-options"></datalist></label>
-        <details class="food-secondary"><summary>Marque et autres noms</summary><label>Marque (facultatif)<input name="brand" maxlength="200"></label><label>Autres noms, séparés par des virgules<input name="aliases" placeholder="Ex. skyr nature, fromage frais"></label></details>
+        <label>Marque<input name="brand" maxlength="200"></label><label>Autres noms, séparés par des virgules<input name="aliases" placeholder="Ex. skyr nature, fromage frais"></label></div>
         <fieldset><legend>Valeurs nutritionnelles pour 100 g</legend><div class="nutrient-grid">
           <label>Énergie (kcal)<input name="energyKcal" type="number" min="0" step="any"></label>
           <label>Protéines (g)<input name="proteinG" type="number" min="0" step="any"></label>
@@ -426,32 +436,32 @@
           <label>Fibres (g)<input name="fibreG" type="number" min="0" step="any"></label>
         </div></fieldset>
         <section id="nutrition-completion" class="nutrition-completion hidden" aria-label="Rechercher des valeurs nutritionnelles dans une source externe">
-          <div><h3>Données nutritionnelles manquantes ?</h3>
-          <p class="hint">Recherche dans Open Food Facts, une base distincte de Ciqual. Vérifie que le produit correspond bien à l’aliment. Les données restent des suggestions jusqu’à ton choix.</p></div>
-          <button type="button" class="secondary" id="find-external-nutrition">Chercher hors Ciqual</button>
+          <button type="button" class="secondary" id="find-external-nutrition">Rechercher sur Open Food Facts</button>
           <div id="nutrition-matches" class="nutrition-matches" aria-live="polite"></div>
         </section>
-        <details id="food-portion-settings"><summary>Pas d’arrondi pour les portions</summary><div id="food-portion-units"></div></details><fieldset id="food-measures"><legend>Cuisson et mesures utiles</legend><p class="hint">Renseigne uniquement les mesures utiles à cet aliment. Une pesée personnelle prime sur une moyenne ; un champ vide peut être sans objet. Une mesure connue calcule les autres : c. à café 5 ml, c. à soupe 15 ml, scoop 60 ml, cup 240 ml. Les valeurs calculées se mettent à jour avec leur référence ; tu peux saisir une mesure propre au produit pour les remplacer.</p><div class="food-conversion-row"><label>Poids cuit pour 1 g cru (coefficient)<input name="cookingFactor" type="number" min="0.000001" max="10" step="any" placeholder="Ex. 2,5 pour le riz ; 0,587 pour les crevettes"></label><label>Densité (g/ml)<input name="gramsPerMillilitre" type="number" min="0.001" step="any" placeholder="Si connue"></label><label>Poids d'une c. à café (g)<input name="tspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'une c. à soupe (g)<input name="tbspGrams" type="number" min="0.001" step="any" placeholder="Si connu"></label><label>Poids d'un scoop de 60 ml (g)<input name="scoopGrams" type="number" min="0.001" step="any" placeholder="Pesée du doseur à ras"></label><label>Poids d'une cup américaine de 240 ml (g)<input name="cupGrams" type="number" min="0.001" step="any" placeholder="Mesuré ou calculé"></label><label>Poids d'une pièce (g)<input name="pieceGrams" type="number" min="0.001" step="any" placeholder="Si applicable"></label></div>
-        <p id="food-measure-comparisons" class="hint" role="status"></p></fieldset>
-        <details class="food-secondary"><summary>Comment les conversions sont utilisées</summary><p class="hint">Pour la whey sans poids de dosette ni densité renseignés, 1 scoop de 60 ml est estimé à 30 g (plage indiquée : 25–35 g). Une pesée propre à l’aliment reste prioritaire.</p>
-        <p class="hint">Le coefficient estime seulement le poids servi après cuisson : 300 g crus × 0,587 ≈ 176 g cuits. Les valeurs nutritionnelles et la liste de courses restent fondées sur la quantité crue. Les menus existants ne sont recalculés que sur demande explicite.</p>
-        <p class="hint">Renseigne le poids des mesures utilisées dans tes recettes pour convertir les courses et les stocks en grammes. Les pincées restent affichées dans les ingrédients et les courses. Elles sont ignorées dans les apports ; sans poids connu, elles ne bloquent ni le poids servi ni la production et ne sont pas déduites du stock en grammes.</p></details>
-        <details id="food-shopping-details" class="food-secondary"><summary>Courses et conditionnement du foyer</summary><p class="hint">Un seul conditionnement à choisir : une quantité par paquet, ou une unité nommée (pot, sachet…). Ces réglages ne changent pas les unités des recettes.</p><label>Conditionnement<select name="purchaseMode"><option value="simple">Quantité par paquet (facultative)</option><option value="named">Unité nommée : pot, sachet…</option></select></label>
+        </section>
+        <section id="food-panel-measures" role="tabpanel" data-food-panel="measures" aria-labelledby="food-tab-measures" hidden><fieldset id="food-measures"><legend>Cuisson et mesures</legend><div class="food-conversion-row"><label>Coefficient de cuisson<input title="Poids cuit ÷ poids cru : 1 = inchangé" name="cookingFactor" type="number" min="0.000001" max="10" step="any"></label><label>Densité (g/ml)<input name="gramsPerMillilitre" type="number" min="0.001" step="any"></label><label>Cuillère à café · 5 ml (g)<input name="tspGrams" type="number" min="0.001" step="any"></label><label>Cuillère à soupe · 15 ml (g)<input name="tbspGrams" type="number" min="0.001" step="any"></label><label>Scoop · 60 ml (g)<input name="scoopGrams" type="number" min="0.001" step="any"></label><label>Cup · 240 ml (g)<input name="cupGrams" type="number" min="0.001" step="any"></label><label>Pièce (g)<input name="pieceGrams" type="number" min="0.001" step="any"></label></div>
+        <p id="food-measure-comparisons" class="hint" role="status"></p></fieldset></section>
+        <section id="food-panel-portioning" role="tabpanel" data-food-panel="portioning" aria-labelledby="food-tab-portioning" hidden><div id="food-portion-settings"><h3>Pas d’arrondi</h3><div id="food-portion-units" class="food-editor-grid food-editor-three"></div></div></section>
+        <section id="food-panel-shopping" role="tabpanel" data-food-panel="shopping" aria-labelledby="food-tab-shopping" hidden><div id="food-shopping-details"><label>Conditionnement<select name="purchaseMode"><option value="simple">Quantité par paquet</option><option value="named">Unité nommée : pot, sachet…</option></select></label>
         <fieldset id="food-purchase-unit-settings" hidden>
           <legend>Contenu d’une unité achetée</legend>
-          <p class="hint">Les recettes gardent leurs unités. Exemple : si 1 c. à café vaut 2 g et qu’un sachet contient 500 g, renseigne la conversion dans les mesures puis « sachet de 500 g » ci-dessous. Les courses calculeront les sachets nécessaires.</p>
+          
           <div class="food-conversion-row">
             <label>Une unité achetée<input name="purchaseSingularLabel" maxlength="60" placeholder="Ex. sachet de 500 g"></label>
             <label>Plusieurs unités achetées<input name="purchasePluralLabel" maxlength="60" placeholder="Ex. sachets de 500 g"></label>
             <label>Quantité contenue<input name="purchaseCoveredQuantity" type="number" min="0.00001" step="any" placeholder="Ex. 500"></label>
             <label>Unité de la quantité<select name="purchaseCoveredUnitId"><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="piece">pièce</option><option value="tsp">cuillère à café</option><option value="tbsp">cuillère à soupe</option><option value="cup">tasse</option><option value="pinch">pincée</option><option value="scoop">dosette</option></select></label>
-            <label>Précision facultative<input name="purchaseEstimateNote" maxlength="160" placeholder="Ex. poids indiqué sur l’emballage"></label>
+            <label>Précision<input name="purchaseEstimateNote" maxlength="160" placeholder="Ex. poids indiqué sur l’emballage"></label>
           </div>
           <p id="food-purchase-unit-status" class="muted" role="status"></p>
         </fieldset>
-        <fieldset id="food-shopping-settings"><legend>Classement et magasin</legend><div class="food-conversion-row"><label>Unité des courses<select name="shoppingUnitId"><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="piece">pièce</option><option value="tsp">cuillère à café</option><option value="tbsp">cuillère à soupe</option><option value="cup">tasse</option><option value="pinch">pincée</option><option value="scoop">dosette</option></select></label><label>Catégorie<select name="shoppingGroupId"><option value="bulk">Achats en gros</option><option value="fresh">Produits frais</option><option value="whey_flour">Farines et protéines</option><option value="other">Autres</option></select></label><label>Format de paquet<input name="shoppingPackageQuantity" type="number" min="0.001" step="any" placeholder="Facultatif"></label><label>Magasin habituel<select name="shoppingOrderLinkId"><option value="">Sans magasin</option></select></label></div><p id="food-shopping-settings-status" class="muted" role="status"></p></fieldset></details>
-        <div class="form-actions"><button class="secondary" value="cancel" formnovalidate>Annuler</button><button type="submit" class="primary" id="save-food" value="default">Enregistrer</button></div>
+        <fieldset id="food-shopping-settings"><legend>Classement et magasin</legend><div class="food-conversion-row"><label>Unité des courses<select name="shoppingUnitId"><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="piece">pièce</option><option value="tsp">cuillère à café</option><option value="tbsp">cuillère à soupe</option><option value="cup">tasse</option><option value="pinch">pincée</option><option value="scoop">dosette</option></select></label><label>Catégorie<select name="shoppingGroupId"><option value="bulk">Achats en gros</option><option value="fresh">Produits frais</option><option value="whey_flour">Farines et protéines</option><option value="other">Autres</option></select></label><label>Format de paquet<input name="shoppingPackageQuantity" type="number" min="0.001" step="any" ></label><label>Magasin habituel<select name="shoppingOrderLinkId"><option value="">Sans magasin</option></select></label></div><p id="food-shopping-settings-status" class="muted" role="status"></p></fieldset></div></section>
+        </div>
+        <div class="food-editor-footer">
         <p class="form-message" id="food-message" role="status"></p><p id="food-correction-context" class="hint" role="status"></p>
+        <div class="form-actions"><button class="secondary" value="cancel" formnovalidate>Annuler</button><button type="submit" class="primary" id="save-food" value="default">Enregistrer</button></div>
+        </div>
       </form>
     </dialog>
     <dialog id="food-category-dialog" aria-labelledby="food-category-title">
@@ -610,6 +620,6 @@
       </form>
     </dialog>
     <script type="module" src="/install-app.js?v=0.3.17"></script>
-    <script type="module" src="/app.js?v=0.19.0"></script>
+    <script type="module" src="/app.js?v=0.19.1-food-editor"></script>
   </body>
 </html>
