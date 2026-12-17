@@ -1,5 +1,9 @@
 # Images versionnées et retour arrière
 
+## Référence opérationnelle — 18 décembre 2026
+
+L'utilisateur confirme **0.19.1** en production sur OVH : `ghcr.io/throlan/lapinou-dish@sha256:855921432b04a408a8b05387ce0efaa89316e814bd0b048d9978f3b4c497225f`. La base PostgreSQL 18.7 et les images sont sauvegardées ensemble via Duplicati/OneDrive, en plus de la sauvegarde intégrale du VPS. Voir [OVH](OVH.md) pour la restauration isolée et les contrôles. Les digests des versions antérieures ci-dessous sont historiques ; ne pas rétrograder le schéma ou restaurer une vieille base sans plan et validation utilisateur.
+
 ## Portionnement par ingrédient — travail en cours
 
 Les tags publics `0.18.17` et `v0.18.17` correspondent à `ghcr.io/throlan/lapinou-dish@sha256:93340dca151ddf707f9c96886311f3abac6c3c66ba072e8a3f111eb263931b2c`. Le premier lot local décrit dans le [journal du portionnement](SESSION-2026-12-11-nutrition.md) ne comporte aucune migration. Le retour applicatif utilise ce digest. Pour un futur lot avec migration, vérifier la compatibilité des données avant tout retour d’image et restaurer, si nécessaire, la sauvegarde de la base réalisée avant migration.

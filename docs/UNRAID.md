@@ -1,5 +1,7 @@
 # Installation Unraid (premier déploiement)
 
+> **18 décembre 2026 :** l'installation de référence de l'utilisateur a migré sur [OVH](OVH.md). Les anciens conteneurs ont été arrêtés. Ce guide reste un exemple d'installation Unraid indépendante, pas un plan de rollback automatique. Ne pas redémarrer les anciens conteneurs pour servir les données actives.
+
 Les deux templates installent deux conteneurs séparés : `lapinou-dish-db` pour PostgreSQL et `lapinou-dish` pour l'application. Ils sont tous les deux connectés au réseau Docker partagé `proxy-net`; la base n'expose aucun port sur l'hôte. Les données de PostgreSQL sont stockées sous `/mnt/user/appdata/lapinou-dish/postgres`.
 
 ## Préparer l'image

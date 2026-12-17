@@ -1,5 +1,18 @@
 # État du projet — 19 novembre 2026
 
+## État actuel — 18 décembre 2026
+
+| Domaine | État |
+| --- | --- |
+| Production | 0.19.1 sur OVH, PostgreSQL 18.7, HTTPS et contrôles utilisateur OK |
+| Migration | Dump et images restaurés ; anciennes instances Unraid arrêtées |
+| Sauvegardes | OVH Premium et Duplicati/OneDrive, contrôles et restitution des fichiers testés |
+| Supervision | Notifications d'erreur et de rétablissement confirmées |
+| À confirmer | Premier cycle automatique et comptages post-restauration PostgreSQL isolée |
+| Développement | Audit des anomalies de portions et nutrition à reprendre, sans accès aux données réelles |
+
+Voir [guide OVH](OVH.md). Les entrées des versions précédentes ci-dessous sont conservées comme historique.
+
 ## Portionnement par ingrédient — travail en cours
 
 La 0.18.17 reste la référence stable. L’intégration locale ajoute les règles d’ingrédients, les aperçus dans l’éditeur et « Choisir les repas », la composition partagée avec les opérations de cuisine et la modification en masse des modes. Le [journal du portionnement](SESSION-2026-12-11-nutrition.md) décrit le périmètre.
