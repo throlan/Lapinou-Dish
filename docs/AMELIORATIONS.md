@@ -1,5 +1,9 @@
 # Cahier des améliorations proposées
 
+## Infrastructure et exploitation — 18 décembre 2026
+
+Sauvegarde logique indépendante, supervision des erreurs et restauration isolée mises en place (voir [OVH](OVH.md)). Restent les exercices périodiques de restauration et la validation du premier cycle automatique. Toute amélioration de déploiement doit préserver les sauvegardes, la version confirmée et l'intervention exclusive de l'utilisateur sur le serveur.
+
 ## Portionnement par ingrédient — travail en cours
 
 Le [chantier du portionnement](SESSION-2026-12-11-nutrition.md) traite les arrondis avant enregistrement des quantités et la cohérence entre portions, cuisine et courses.

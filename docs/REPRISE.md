@@ -1,5 +1,9 @@
 # Cahier de reprise — 29 novembre 2026
 
+## Reprise prioritaire — 18 décembre 2026
+
+Production confirmée par l'utilisateur : **0.19.1** sur VPS OVH, PostgreSQL 18.7. Migration Unraid terminée et anciens conteneurs arrêtés. Lire [OVH](OVH.md), [le journal de migration](SESSION-2026-12-18-OVH.md) et [ROLLBACK](ROLLBACK.md) avant toute livraison. Les indications de production Unraid et versions antérieures ci-dessous sont historiques : ne pas réutiliser l'ancien système comme cible active. Le développement se poursuit sur des données fictives ; l'utilisateur seul intervient sur OVH, Unraid, Nginx et les données réelles. Reprendre le chantier de calcul/portionnement depuis la tête du dépôt, vérifier branches et tests sans écraser un travail local. La version installée n'implique pas que toutes les anomalies de calcul soient corrigées.
+
 ## Portionnement par ingrédient — travail en cours
 
 Le chantier local sur `fix/nutrition-portioning-engine` s’appuie sur la 0.18.17. Voir le [journal de reprise du portionnement](SESSION-2026-12-11-nutrition.md) pour les parcours et les travaux en cours.
