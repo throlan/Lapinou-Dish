@@ -145,8 +145,11 @@ export function validateProductionInput(input) {
     || !input.servingQuantities.some(part => part.quantity > 0))) return {error:'invalid-production-parts'};
   if((input.plannedStart!=null||input.plannedEnd!=null)&&(!isDate(input.plannedStart)||!isDate(input.plannedEnd)
     ||input.plannedEnd<input.plannedStart||(Date.parse(input.plannedEnd)-Date.parse(input.plannedStart))/86400000>62))return {error:'invalid-production-period'};
+  const adjustments=input.ingredientAdjustments??[];
+  if(!Array.isArray(adjustments)||adjustments.length>1000||adjustments.some(a=>!a||!isUuid(a.foodId)||typeof a.unitId!=='string'||!Number.isFinite(a.quantity)||a.quantity<=0||!Number.isFinite(a.expectedQuantity)||a.expectedQuantity<=0||a.quantity>1e8||a.expectedQuantity>1e8)||new Set(adjustments.map(a=>JSON.stringify([a.foodId,a.unitId]))).size!==adjustments.length)return {error:'invalid-ingredient-adjustments'};
   return { data: {
     householdId: input.householdId, recipeId: input.recipeId,
+    ...(adjustments.length?{ingredientAdjustments:adjustments.map(({foodId,unitId,quantity,expectedQuantity})=>({foodId,unitId,quantity,expectedQuantity})).sort((a,b)=>a.foodId.localeCompare(b.foodId)||a.unitId.localeCompare(b.unitId))}:{}),
     producedOn: input.producedOn, quantity: input.quantity, storage: input.storage ?? 'freezer',
     note: typeof input.note === 'string' ? input.note.trim() : '',
     requestId: input.requestId ?? null,
@@ -158,7 +161,7 @@ export function validateProductionInput(input) {
 }
 
 export async function addStockLot(pool, input) {
-  if (input.servingQuantities != null || input.plannedStart != null || input.plannedEnd != null || input.plannedMealId != null) {
+  if (input.servingQuantities != null || input.plannedStart != null || input.plannedEnd != null || input.plannedMealId != null || input.ingredientAdjustments!=null) {
     const validation=validateProductionInput(input);
     if(validation.error)return validation;
     input=validation.data;
@@ -199,7 +202,9 @@ export async function addStockLot(pool, input) {
           ? Object.keys(requestedParts).length===Object.keys(savedParts).length
             && Object.entries(requestedParts).every(([key,value])=>Number(savedParts[key])===value)
           : !requestedParts && !savedParts;
-        if (!sameParts || lot.recipe_id !== input.recipeId || (!requestedParts && Number(lot.quantity) !== input.quantity)
+        const adjustmentKey=a=>JSON.stringify([a.foodId,a.unitId,a.expectedQuantity,a.quantity]);
+        const sameAdjustments=JSON.stringify((lot.ingredient_adjustments??[]).map(adjustmentKey).sort())===JSON.stringify((input.ingredientAdjustments??[]).map(adjustmentKey).sort());
+        if (!sameAdjustments || !sameParts || lot.recipe_id !== input.recipeId || (!requestedParts && Number(lot.quantity) !== input.quantity)
           || String(lot.produced_on).slice(0,10) !== input.producedOn || (lot.planned_start?String(lot.planned_start).slice(0,10):null)!==(input.plannedStart??null) || (lot.planned_end?String(lot.planned_end).slice(0,10):null)!==(input.plannedEnd??null) || (lot.planned_meal_id??null)!==(input.plannedMealId??null) || lot.storage !== input.storage || lot.note !== input.note) return { error:'production-request-conflict' };
         return { id:lot.id, recipeId:input.recipeId, quantity:Number(lot.quantity), replayed:true };
       }
@@ -234,7 +239,7 @@ export async function addStockLot(pool, input) {
     const targets=requestedParts
       ? parts.rows.filter(part=>requestedParts[part.id]>0).map(part=>({id:part.id,factor:requestedParts[part.id]/Number(part.yield_amount)}))
       : [{id:input.recipeId,factor:quantity/Number(recipe.rows[0].yield_amount)}];
-    const inputs=await preparationInputs(client,input.householdId,targets,{allowNegativeStock:true});
+    const inputs=await preparationInputs(client,input.householdId,targets,{allowNegativeStock:true,ingredientAdjustments:input.ingredientAdjustments});
     if(inputs.error){await client.query('ROLLBACK');return inputs;}
     const deductions=productionDeductions(inputs.lines,1,1,{allowNegativeStock:true});
     if (deductions.error) { await client.query('ROLLBACK'); return deductions; }
@@ -243,6 +248,7 @@ export async function addStockLot(pool, input) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`,
       [id, input.householdId, input.recipeId, input.producedOn, quantity, input.storage, input.note,input.requestId,requestedParts?JSON.stringify(requestedParts):null,input.plannedStart??null,input.plannedEnd??null],
     );
+    if(input.ingredientAdjustments?.length)await client.query('UPDATE stock_lots SET ingredient_adjustments=$2::jsonb WHERE id=$1',[id,JSON.stringify(input.ingredientAdjustments)]);
     if(input.plannedMealId)await client.query('UPDATE stock_lots SET planned_meal_id=$2 WHERE id=$1',[id,input.plannedMealId]);
     if (recipe.rows[0].separate_starch) {
       parts ??= await client.query('SELECT id,yield_amount FROM recipes WHERE parent_recipe_id=$1 AND serving_part_active FOR SHARE', [input.recipeId]);

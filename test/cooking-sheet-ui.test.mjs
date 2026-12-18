@@ -1,3 +1,4 @@
+import {roundCookingLines,cookingAdjustments,formatKitchenFraction} from '../web/cooking-quantities.js';
 import {mountCookingInstagram} from '../web/cooking-instagram.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +23,7 @@ function cookingUI(){
     servingParts:[{id:'whole',yield:{amount:2760,unitId:'g'}}],lines:[{foodName:'Ingredient',quantity:2760,unitId:'g'}]};
   const $=selector=>{if(!elements.has(selector))elements.set(selector,element());return elements.get(selector);};
   const context={renderCookingMethod:()=>{},$,document:{createElement:element,createTextNode:text=>({textContent:text})},state:{household:{id:'household'},recipes:[recipe],people:[{id:'p',displayName:'Convive fictif'}]},
-    mountCookingInstagram,productionRecipe,scaledIngredients,scaledSourceIngredients,cookingYield,suggestedServingQuantities,suggestedProductionQuantity,adaptedCookingRecipe,adaptedServiceTotals,adaptedPersonPortions,adaptedServiceLabels,formatQty:q=>String(q),displayDate:value=>value,localDateValue:()=> '2026-10-19',
+    roundCookingLines,cookingAdjustments,formatKitchenFraction,mountCookingInstagram,productionRecipe,scaledIngredients,scaledSourceIngredients,cookingYield,suggestedServingQuantities,suggestedProductionQuantity,adaptedCookingRecipe,adaptedServiceTotals,adaptedPersonPortions,adaptedServiceLabels,formatQty:q=>String(q),displayDate:value=>value,localDateValue:()=> '2026-10-19',
     showMessage:(target,text)=>{target.textContent=text;},newProductionRequestId:()=> 'request',
     api:async(path,options)=>{requests.push({path,payload:JSON.parse(options.body)});return {};},
     refreshShopping:async()=>{},refreshDashboard:async()=>{},refreshCalendar:async()=>{}};
@@ -221,4 +222,19 @@ test('adapted cooking shows all services together and submits exact snapshot qua
  assert.equal(ui.requests[0].payload.recipeId,'parent');
  assert.equal(ui.requests[0].payload.plannedMealId,'meal');
  assert.deepEqual(ui.requests[0].payload.servingQuantities,[{recipeId:'a',quantity:200},{recipeId:'b',quantity:90},{recipeId:'c',quantity:150}]);
+});
+
+test('rounded cooking weights match submitted raw adjustments and can be reverted to exact',async()=>{
+  const ui=cookingUI();
+  ui.recipe.recipeType='dish';ui.recipe.servingParts=[];ui.recipe.yield={amount:1,unitId:'portion'};
+  ui.recipe.lines=[{foodId:'rice',foodName:'Riz',foodCategory:'Féculents',quantity:201.74,unitId:'g'},{foodId:'spice',foodName:'Paprika',quantity:1.04,unitId:'tsp'}];
+  ui.open(1);
+  const text=entry=>[entry.textContent??'',...(entry.children??[]).map(text)].join('');
+  assert.match(text(ui.$('#cook-ingredients')),/200 g/);
+  assert.match(text(ui.$('#cook-ingredients')),/1 c. à café/);
+  await ui.submit();
+  assert.deepEqual(ui.requests[0].payload.ingredientAdjustments,[{foodId:'rice',unitId:'g',expectedQuantity:201.74,quantity:200},{foodId:'spice',unitId:'tsp',expectedQuantity:1.04,quantity:1}]);
+  ui.open(1);ui.$('#cook-rounding').checked=false;ui.$('#cook-rounding').handlers.change();
+  assert.match(text(ui.$('#cook-ingredients')),/201.74 g/);
+  await ui.submit();assert.equal(ui.requests[1].payload.ingredientAdjustments,undefined);
 });

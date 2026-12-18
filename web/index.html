@@ -16,7 +16,7 @@
       <link rel="stylesheet" href="/recipe-editor-dialog.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-choices.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-planning.css?v=0.12.1">
-      <link rel="stylesheet" href="/food-editor-dialog.css?v=0.19.7">
+      <link rel="stylesheet" href="/food-editor-dialog.css?v=0.19.8">
   </head>
   <body>
     <header class="topbar">
@@ -338,7 +338,7 @@
         <p id="cook-base-yield" class="hint"></p>
         <p id="cook-equivalent" class="hint" hidden></p>
         <div id="cook-planned" class="hint" hidden></div>
-        </details><div class="cook-editorial-layout"><aside class="cook-ingredient-column"><div id="cook-photo" class="cook-photo"></div><h3>Les ingrédients</h3><div id="cook-ingredients" class="cook-ingredients"></div></aside><section class="cook-method-column"><h3>Les étapes</h3><div id="cook-instructions" class="cook-instructions"></div></section></div>
+        </details><div class="cook-editorial-layout"><aside class="cook-ingredient-column"><div id="cook-photo" class="cook-photo"></div><h3>Les ingrédients</h3><label class="inline"><input id="cook-rounding" type="checkbox" checked> Arrondir les pesées (production)</label><div id="cook-ingredients" class="cook-ingredients"></div></aside><section class="cook-method-column"><h3>Les étapes</h3><div id="cook-instructions" class="cook-instructions"></div></section></div>
         <section id="cook-video" class="cooking-instagram" hidden aria-label="Publication Instagram de la recette"></section>
         <p id="cook-source"></p>
         <div id="cook-production-fields"><div class="yield-row"><label>Date de production<input name="producedOn" type="date" required></label><label>Conservation<select name="storage"><option value="freezer">Congélateur</option><option value="fridge">Réfrigérateur</option><option value="pantry">Placard</option></select></label></div><fieldset class="production-period"><legend>Menus concernés</legend><label class="production-period-choice"><input type="checkbox" name="reservePeriod"> Réserver pour une plage de menus</label><div class="yield-row"><label>Du<input type="date" name="plannedStart" disabled></label><label>Au<input type="date" name="plannedEnd" disabled></label></div><p class="hint">Les portions sont réservées aux repas de cette plage, dans leur ordre. Le surplus peut couvrir les repas suivants. Sans plage, les premiers repas planifiés sont prioritaires.</p></fieldset><label>Note (facultatif)<input name="note" maxlength="500"></label></div>
@@ -620,6 +620,6 @@
       </form>
     </dialog>
     <script type="module" src="/install-app.js?v=0.3.17"></script>
-    <script type="module" src="/app.js?v=0.19.7"></script>
+    <script type="module" src="/app.js?v=0.19.8"></script>
   </body>
 </html>

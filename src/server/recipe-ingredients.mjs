@@ -1,3 +1,4 @@
+import {applyCookingAdjustments} from '../../web/cooking-quantities.js';
 import {resolveIngredientCookingFactor} from '../../web/recipe-directory.js';
 import {loadStockBuckets,takeStock,addPlannedStock} from './stock-reservations.mjs';
 import {loadPreparationStockIdentity,sumPreparationStock} from './preparation-stock-identity.mjs';
@@ -21,7 +22,7 @@ export async function loadRecipeGraph(client,householdId) {
   const recipes=await client.query(`SELECT id,name,yield_amount,yield_unit_id,output_units,production_type,minimum_production_amount,minimum_production_unit_id,
     parent_recipe_id,separate_starch,cooking_factors,serving_part_active,choice_origin FROM recipes WHERE household_id=$1`,[householdId]);
   const lines=await client.query(`SELECT l.recipe_id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.serving_part,l.cooking_factor,l.cooking_state,
-    f.canonical_name,f.grams_per_millilitre,f.cooking_factor AS food_cooking_factor,
+    f.canonical_name,f.grams_per_millilitre,f.food_category,f.portion_rules,f.cooking_factor AS food_cooking_factor,
     COALESCE((SELECT jsonb_object_agg(c.unit_id,c.grams_per_unit) FROM food_unit_conversions c WHERE c.food_id=f.id),'{}'::jsonb) AS grams_per_unit
     FROM recipe_lines l JOIN recipes r ON r.id=l.recipe_id LEFT JOIN foods f ON f.id=l.food_id
     WHERE r.household_id=$1 ORDER BY l.sort_order,l.id`,[householdId]);
@@ -31,7 +32,7 @@ export async function loadRecipeGraph(client,householdId) {
   for(const r of graph.values())if(r.parentRecipeId&&r.servingPartActive!==false)graph.get(r.parentRecipeId)?.parts.push(r);
   for(const l of lines.rows)graph.get(l.recipe_id).lines.push({foodId:l.food_id,recipeId:l.ingredient_recipe_id,
     quantity:Number(l.quantity),unitId:l.unit_id,servingPart:l.serving_part??'main',cookingFactor:l.cooking_factor==null?null:Number(l.cooking_factor),cookingState:l.cooking_state??'legacy',foodCookingFactor:l.food_cooking_factor==null?null:Number(l.food_cooking_factor),
-    name:l.canonical_name,gramsPerMillilitre:l.grams_per_millilitre==null?null:Number(l.grams_per_millilitre),
+    name:l.canonical_name,foodCategory:l.food_category,foodPortionRule:l.portion_rules?.[l.unit_id],gramsPerMillilitre:l.grams_per_millilitre==null?null:Number(l.grams_per_millilitre),
     gramsPerUnit:Object.fromEntries(Object.entries(l.grams_per_unit).map(([k,v])=>[k,Number(v)]))});
   return graph;
 }
@@ -185,17 +186,17 @@ export async function recipeRequirements(client,householdId,startDate,endDate,{m
 
 // Used inside the caller's inventory transaction. Tracked components must be
 // cooked first; untracked sauces are made as part of the dish from raw foods.
-export async function preparationInputs(client,householdId,targets,{allowNegativeStock=false}={}) {
+export async function preparationInputs(client,householdId,targets,{allowNegativeStock=false,ingredientAdjustments=[]}={}) {
   const [graph,identity,rawStock]=await Promise.all([
     loadRecipeGraph(client,householdId),loadPreparationStockIdentity(client,householdId),availableRecipeStock(client,householdId),
   ]);
   const stock=sumPreparationStock(rawStock,identity);
-  const uses=new Map(),foods=[];
+  const uses=new Map(),foods=[],direct=[];
   function ingredients(recipeId,factor,path=[]){
     if(path.includes(recipeId))return fail('recipe-ingredient-cycle');
     const r=graph.get(recipeId);if(!r)return fail('recipe-ingredient-not-found');
     for(const line of r.lines){
-      if(!line.recipeId){foods.push({...line,quantity:line.quantity*factor});continue;}
+      if(!line.recipeId){const scaled={...line,quantity:line.quantity*factor};foods.push(scaled);if(!path.length)direct.push(scaled);continue;}
       const child=graph.get(line.recipeId),fraction=recipeFraction(graph,child.id,line.quantity*factor,line.unitId);
       if(child.productionType==='none')ingredients(child.id,fraction,[...path,recipeId]);
       else for(const target of child.separateStarch&&child.parts.length?child.parts:[child]){
@@ -212,7 +213,9 @@ export async function preparationInputs(client,householdId,targets,{allowNegativ
     if(!allowNegativeStock&&quantity>(stock.get(recipeId)??0)+0.00000001)return {error:'prepared-component-insufficient',recipeId,name:graph.get(recipeId).name,
       requiredQuantity:quantity,availableQuantity:Math.max(0,stock.get(recipeId)??0),unitId:graph.get(recipeId).yield.unitId};
   }
-  const purchaseFoods=await purchaseProductRequirements(client,householdId,foods.filter(line=>line.unitId!=='pinch'||toGrams(line.quantity,line.unitId,line)!=null));
+  const adjusted=applyCookingAdjustments(direct,ingredientAdjustments);
+  if(!adjusted)return {error:'production-ingredients-changed'};
+  const purchaseFoods=await purchaseProductRequirements(client,householdId,(ingredientAdjustments?.length?[...foods.filter(line=>!direct.includes(line)),...adjusted]:foods).filter(line=>line.unitId!=='pinch'||toGrams(line.quantity,line.unitId,line)!=null));
   if(purchaseFoods.some(row=>row.mappingError))return {error:'ingredient-conversion-missing',name:purchaseFoods.find(row=>row.mappingError).name};
   const tracked=await client.query('SELECT food_id,quantity_g FROM household_ingredient_stock WHERE household_id=$1 ORDER BY food_id FOR UPDATE',[householdId]);
   const byFood=new Map(tracked.rows.map(r=>[r.food_id,Number(r.quantity_g)]));

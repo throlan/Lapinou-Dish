@@ -74,3 +74,15 @@ Les instantanés par service restent distincts pour les menus, les stocks et les
 ### Affichage du calendrier (0.19.7)
 
 Les instantanés adaptés d'une recette ont un seul titre dans le calendrier (sans suffixes techniques). Dans le détail des repas, les quantités en grammes des services sont indiquées comme servies ; si la charge de viande, poisson ou tofu est connue, son équivalent avant cuisson est affiché séparément. Le test de non-régression vérifie qu'un rendement fictif de 385 g pour 500 g crus et une quantité crue configurée de 200 g donnent 154 g servis, et que quatre portions demandent 800 g crus. Les portions déjà enregistrées ne sont pas modifiées sans recalcul et enregistrement explicites. Le moteur, les stocks et Cuisiner restent inchangés.
+
+### Pesées de cuisine (0.19.8)
+
+La liste Cuisiner propose des pesées arrondies pour les productions suivies. La case peut être décochée pour conserver les valeurs théoriques. Les petits écarts sont limités à 15 % et ne suppriment aucun ingrédient; les pâtisseries conservent leurs poids précis par défaut. Les cuillères peuvent utiliser les quarts, et la fiche aliment permet de régler leurs pas. Le poids servi, les menus et le moteur de partitionnement restent inchangés.
+
+Une confirmation de production transmet les quantités théoriques et arrondies agrégées par aliment et unité. Le serveur compare les quantités théoriques aux ingrédients directs de la recette avant tout mouvement, puis déduit les quantités confirmées. La déduction et son annulation sont transactionnelles; les paramètres des lots existants ne sont pas modifiés. Les préparations imbriquées et les repas non suivis conservent leurs quantités exactes. Les courses restent des besoins théoriques calculés du planning; le stock réel est mis à jour à la confirmation (différence possible liée aux arrondis).
+
+Aperçu sans écriture des conversions d'épices et d'herbes séchées :
+```sh
+sudo docker exec lapinou-dish-app-1 node /app/scripts/audit-spice-units.mjs --preview
+```
+Les propositions sont fondées sur les équivalences déjà présentes dans le catalogue et un écart maximal de 5 %. Aucune recette, variante, portion historique ou conversion manquante n'est écrite par cet outil.
