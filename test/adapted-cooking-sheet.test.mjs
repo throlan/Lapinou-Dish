@@ -31,3 +31,11 @@ test('cooking merges several distinct snapshots of one split source without resc
  const coveredRecipe=adaptedCookingRecipe(source,covered);
  assert.equal(scaledIngredients(coveredRecipe,779,suggestedServingQuantities(covered,coveredRecipe)).find(l=>l.foodId==='rice').scaledQuantity,30);
 });
+
+import {mealCookingRecipes} from '../web/recipe-planning.js';
+test('calendar cooking selector offers one adapted source instead of its five snapshots',()=>{
+ const source={id:'root',name:'Bowl fictif',separateStarch:true};
+ const meal={items:['a','b','c','d','e'].map(id=>({recipeId:id,recipe:{id,name:'Adapté',choiceOrigin:{adaptedFrom:'root'}}}))};
+ const recipes=mealCookingRecipes(meal,[source]);
+ assert.equal(recipes.length,1);assert.equal(recipes[0].label,source.name);assert.equal(recipes[0].cookingId,'a');
+});
