@@ -7,6 +7,7 @@ import {getFood,updateFood,validateFoodInput} from '../src/server/foods.mjs';
 import {createRecipe,readRecipe,updateRecipe,validateRecipeInput} from '../src/server/recipes.mjs';
 import {savePlannedMeal,listPlannedMeals,listPlannedRecipeIds,validatePlannedMeal} from '../src/server/planning.mjs';
 import {addPlanningDay,previewPlanningDay} from '../src/server/planning-copy.mjs';
+import {rawShoppingRequirements} from '../src/server/shopping-requirements.mjs';
 import {cookingForMeal} from '../src/server/planning-cooking.mjs';
 import {setMealPrepared} from '../src/server/meal-preparation.mjs';
 import {addStockLot,listShoppingRequirements,listStock} from '../src/server/household-planning.mjs';
@@ -174,7 +175,8 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   assert.ok(individualMain.amounts.every(amount=>amount.quantity===individualMain.recipe.yield.amount));
   const individualShopping=await listShoppingRequirements(pool,householdId,individualDate,individualDate);
   assert.equal(individualShopping.find(line=>line.foodId===egg).neededQuantity,4);
-  assert.equal(individualShopping.find(line=>line.foodId===chicken).neededQuantity,200);
+  const individualRaw=await rawShoppingRequirements(pool,householdId,individualDate,individualDate);
+  assert.equal(individualRaw.find(line=>line.foodId===chicken).quantity,200);
   const individualReplan=await savePlannedMeal(pool,individualMeal.id,validatePlannedMeal({...individualPayload,
     items:individualMeal.items.map(item=>({recipeId:item.recipeId,role:item.role,amounts:item.amounts})),
   }).data);
