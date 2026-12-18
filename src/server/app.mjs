@@ -84,6 +84,7 @@ const staticFiles = new Map([
   ['/food-pagination.js', ['food-pagination.js', 'text/javascript; charset=utf-8']],
   ['/catalogue-review.js', ['catalogue-review.js', 'text/javascript; charset=utf-8']],
   ['/portion-planner.js', ['portion-planner.js', 'text/javascript; charset=utf-8']],
+  ['/individual-services.js', ['individual-services.js', 'text/javascript; charset=utf-8']],
   ['/serving-quantities.js', ['serving-quantities.js', 'text/javascript; charset=utf-8']],
   ['/serving-compensation.js', ['serving-compensation.js', 'text/javascript; charset=utf-8']],
   ['/shopping-preferences.js', ['shopping-preferences.js', 'text/javascript; charset=utf-8']],
