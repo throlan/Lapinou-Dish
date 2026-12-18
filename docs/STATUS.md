@@ -1,4 +1,8 @@
-# État du projet — 19 novembre 2026
+# État du projet — 18 décembre 2026
+
+## Fiche aliment compacte — 0.19.2
+
+Quatre onglets, aides condensées et actions visibles. Voir [FOOD-EDITOR.md](FOOD-EDITOR.md). Aucun changement de schéma ni recalcul de menus. L'enrichissement des aliments effectué séparément sur le VPS n'est pas intégré à l'image Docker.
 
 ## Portionnement par ingrédient — travail en cours
 
