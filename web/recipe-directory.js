@@ -1,6 +1,6 @@
 import {servingScale,servingUnit,displayServingQuantity} from './serving-quantities.js';
 const TYPE_LABELS = { dish: 'Plat', salad: 'Salade', sauce: 'Sauce', beverage: 'Boisson', accompaniment: 'Accompagnement', dessert: 'Dessert' };
-const MOMENT_LABELS = { breakfast: 'Petit-d�jeuner', lunch: 'D�jeuner', dinner: 'D�ner', snack: 'Collation' };
+const MOMENT_LABELS = { breakfast: 'Petit-déjeuner', lunch: 'Déjeuner', dinner: 'Dîner', snack: 'Collation' };
 
 export function recipeMissingData(recipe) {
   const missing = [];
@@ -14,7 +14,7 @@ export function recipeEnergyBadge(recipe) {
   const kcal=recipe.nutrition?.batch?.energyKcal;
   if(recipe.energyKnown===false||!Number.isFinite(kcal)||kcal<0)return null;
   const {amount,unitId}=recipe.yield;
-  const units={piece:'pi�ce',slice:'tranche'};
+  const units={piece:'pièce',slice:'tranche'};
   for(const unit of new Set([unitId,'slice','piece'])){
     if(!Object.hasOwn(units,unit))continue;
     const label=units[unit];
@@ -68,35 +68,35 @@ export function recipePlanningLabel(recipe) {
   const rawEnergy = recipe.nutrition?.perYieldUnit?.energyKcal;
   const multiplier = ['g', 'ml'].includes(unit) ? 100 : 1;
   const energy = rawEnergy == null ? null : Number(rawEnergy) * multiplier * servingScale(recipe);
-  const energyUnit = { piece: 'pi�ce', slice:'tranche', portion: 'portion', g: '100 g', ml: '100 ml' }[unit] ?? unit;
+  const energyUnit = { piece: 'pièce', slice:'tranche', portion: 'portion', g: '100 g', ml: '100 ml' }[unit] ?? unit;
   const calories = energy != null && Number.isFinite(energy) && energy >= 0
     ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(energy)} kcal/${energyUnit}${recipe.nutrition?.complete ? '' : ' (calcul incomplet)'}`
-    : 'kcal � compl�ter';
+    : 'kcal à compléter';
   const yieldLabel = recipe.servingParts?.length
-    ? 'portions en grammes estim�s'
-    : `${displayServingQuantity(recipe,recipe.yield.amount)} ${{ slice: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'tranche' : 'tranches', piece: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'pi�ce' : 'pi�ces', portion: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'portion' : 'portions', g: 'g', ml: 'ml' }[unit] ?? unit}`;
-  const details=`${calories} � ${yieldLabel}`;
-  if(!recipe.parentRecipeId)return `${recipe.name} � ${details}`;
-  const partLabel={main:'Prot�ines / plat',vegetables:'L�gumes',starch:'F�culents'}[recipe.servingPart]??'Composant';
-  return `${recipe.parentRecipeName??recipe.name.split(' - ')[0]} � ${partLabel} � ${details}${recipe.servingPartActive===false?' � ancienne composition':''}`;
+    ? 'portions en grammes estimés'
+    : `${displayServingQuantity(recipe,recipe.yield.amount)} ${{ slice: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'tranche' : 'tranches', piece: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'pièce' : 'pièces', portion: Number(displayServingQuantity(recipe,recipe.yield.amount)) === 1 ? 'portion' : 'portions', g: 'g', ml: 'ml' }[unit] ?? unit}`;
+  const details=`${calories} · ${yieldLabel}`;
+  if(!recipe.parentRecipeId)return `${recipe.name} · ${details}`;
+  const partLabel={main:'Protéines / plat',vegetables:'Légumes',starch:'Féculents'}[recipe.servingPart]??'Composant';
+  return `${recipe.parentRecipeName??recipe.name.split(' — ')[0]} · ${partLabel} · ${details}${recipe.servingPartActive===false?' · ancienne composition':''}`;
 }
 export function recipeMomentLabel(moment) { return MOMENT_LABELS[moment] ?? moment; }
 export function calendarMealTitle(meal){
-  if(meal.isOccasion)return `? ${meal.occasionTitle || 'Repas exceptionnel'} � hors quotas`;
+  if(meal.isOccasion)return `✨ ${meal.occasionTitle || 'Repas exceptionnel'} · hors quotas`;
   const items=meal.items??[],main=items.filter(item=>['main','accompaniment'].includes(item.role??'main'));
   return [...new Set((main.length?main:items).map(item=>item.recipe?.parentRecipeId
     ? item.recipe.parentRecipeName??item.recipe.name
-    : item.recipe?.name??'Recette supprim�e'))].join(' + ')||'Repas';
+    : item.recipe?.name??'Recette supprimée'))].join(' + ')||'Repas';
 }
 function normalize(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr'); }
 
-export const recipeServiceChoices=[['original','Pi�ces / portions'],['whole','Ensemble � grammes estim�s'],['separate','Viande et l�gumes + f�culents'],['three','Prot�ines, l�gumes et f�culents s�par�s']];
+export const recipeServiceChoices=[['original','Pièces / portions'],['whole','Ensemble · grammes estimés'],['separate','Viande et légumes + féculents'],['three','Protéines, légumes et féculents séparés']];
 export function recipeServiceMode(recipe){
   return !recipe.separateStarch?'original':recipe.servingParts?.some(part=>part.servingPart==='vegetables')?'three':recipe.servingParts?.some(part=>part.servingPart==='starch')?'separate':'whole';
 }
 
 export const recipePortioningLabels = Object.freeze({
-  piece: 'Pi�ce', whole: '1 service', separate: '2 services', three: '3 services', ambiguous: 'Mode � v�rifier',
+  piece: 'Pièce', whole: '1 service', separate: '2 services', three: '3 services', ambiguous: 'Mode à vérifier',
 });
 
 export function recipePortioningMode(recipe) {
@@ -112,7 +112,7 @@ export function recipeDisplayPreferences(value={}){
   return {view:value?.view==='list'?'list':'grid',columns:[1,2,3,4].includes(Number(value?.columns))?Number(value.columns):2,perPage:[12,24,48,96].includes(Number(value?.perPage))?Number(value.perPage):12};
 }
 
-export const cookingFactorChoices=[['1','Poids inchang� - �1'],['2','Semoule - �2'],['3','Riz - �3'],['2.5','P�tes s�ches / pois chiches - �2,5'],['1.25','P�tes fra�ches - �1,25'],['1.5','P�tes fra�ches - �1,5'],['2.4','Lentilles / haricots - �2,4'],['2.3','Corail / pois cass�s - �2,3']];
+export const cookingFactorChoices=[['1','Poids inchangé — ×1'],['2','Semoule — ×2'],['3','Riz — ×3'],['2.5','Pâtes sèches / pois chiches — ×2,5'],['1.25','Pâtes fraîches — ×1,25'],['1.5','Pâtes fraîches — ×1,5'],['2.4','Lentilles / haricots — ×2,4'],['2.3','Corail / pois cassés — ×2,3']];
 // Single reference for an ingredient's served weight. Legacy yields are a
 // compatibility fallback only; a catalogue value always wins.
 export function resolveIngredientCookingFactor(line,legacyFactor=null,legacyMode="catalogue"){
@@ -129,8 +129,8 @@ export function ingredientCookingFactor(recipe,line){
 }
 export function fillCookingFactorOptions(select,value,document,customChoices=[]){
   for(const [factor,label] of cookingFactorChoices){const option=document.createElement('option');option.value=factor;option.textContent=label;select.append(option);}
-  for(const preset of customChoices){const factor=String(preset.factor),existing=[...select.options].find(option=>option.value===factor);if(existing){existing.textContent+=` � ${preset.targetFoodName}`;continue;}const option=document.createElement('option');option.value=factor;option.textContent=`${preset.targetFoodName} - �${factor.replace('.',',')}`;select.append(option);}
-  if(![...cookingFactorChoices.map(([factor])=>Number(factor)),...customChoices.map(preset=>Number(preset.factor))].some(factor=>factor===Number(value))){const option=document.createElement('option');option.value=String(value);option.textContent='�'+String(value).replace('.',',')+' - coefficient conserv�';select.append(option);}
+  for(const preset of customChoices){const factor=String(preset.factor),existing=[...select.options].find(option=>option.value===factor);if(existing){existing.textContent+=` · ${preset.targetFoodName}`;continue;}const option=document.createElement('option');option.value=factor;option.textContent=`${preset.targetFoodName} — ×${factor.replace('.',',')}`;select.append(option);}
+  if(![...cookingFactorChoices.map(([factor])=>Number(factor)),...customChoices.map(preset=>Number(preset.factor))].some(factor=>factor===Number(value))){const option=document.createElement('option');option.value=String(value);option.textContent='×'+String(value).replace('.',',')+' — coefficient conservé';select.append(option);}
   select.value=String(value);
 }
 

@@ -9,7 +9,7 @@ import {handleRequest} from '../src/server/app.mjs';
 test('energy badge uses the native piece or slice and falls back to a known 100 g value',async()=>{
   const {recipeEnergyBadge}=await import('../web/recipe-directory.js');
   const recipe={energyKnown:true,nutrition:{batch:{energyKcal:800}},yield:{amount:4,unitId:'piece'},servingWeightG:400};
-  assert.deepEqual(recipeEnergyBadge(recipe),{kcal:200,label:'pi�ce',dense:false});
+  assert.deepEqual(recipeEnergyBadge(recipe),{kcal:200,label:'pièce',dense:false});
   assert.deepEqual(recipeEnergyBadge({...recipe,yield:{amount:2,unitId:'slice'}}),{kcal:400,label:'tranche',dense:true});
   assert.deepEqual(recipeEnergyBadge({...recipe,yield:{amount:4,unitId:'portion'}}),{kcal:200,label:'100 g',dense:false});
   assert.equal(recipeEnergyBadge({...recipe,energyKnown:false}),null);
@@ -63,7 +63,7 @@ test('quick service and yield PATCH reuse editor transactions, conversions and h
   for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
   const h='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',food='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   await db.exec(`INSERT INTO households(id,name) VALUES('${h}','Synthetic'),('${other}','Other');
-    INSERT INTO foods(id,canonical_name,source,food_category) VALUES('${food}','Test ingredient','manual','F�culents');
+    INSERT INTO foods(id,canonical_name,source,food_category) VALUES('${food}','Test ingredient','manual','Féculents');
     INSERT INTO food_nutrients(food_id,nutrient_id,value_per_100g) VALUES('${food}','energy_kcal',100);`);
   const original={householdId:h,name:'Synthetic dish',yield:{amount:4,unitId:'portion'},productionType:'none',mealMoments:['lunch'],
     lines:[{foodId:food,quantity:100,unitId:'g'},{foodId:food,quantity:200,unitId:'g'},{foodId:food,quantity:300,unitId:'g'}]};

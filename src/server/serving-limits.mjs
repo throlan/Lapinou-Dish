@@ -3,18 +3,18 @@ import {toGrams} from '../domain/foods.ts';
 
 const types=new Map([
   ['viandes','meat'],['charcuteries','meat'],['produits a base de viande','meat'],
-  ['legumes','vegetables'],['poissons','fish'],['oeufs','eggs'],['oufs','eggs'],
+  ['legumes','vegetables'],['poissons','fish'],['oeufs','eggs'],['œufs','eggs'],
   ...['feculents','tubercules','pains','pates a tarte','cereales du petit-dejeuner','legumineuses'].map(name=>[name,'starch']),
 ]);
 const normalize=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 export function ingredientKind(food,part){
-  const name=normalize(food.name).replace(/^(?:filet|blanc|escalope|steak|pave) (?:de |d[''])?/, '');
-  if(/^(?:blanc|jaune) d[''](?:oeuf|ouf)|(?:oeuf|ouf), (?:blanc|jaune)/.test(name))return null;
+  const name=normalize(food.name).replace(/^(?:filet|blanc|escalope|steak|pave) (?:de |d['’])?/, '');
+  if(/^(?:blanc|jaune) d['’](?:oeuf|œuf)|(?:oeuf|œuf), (?:blanc|jaune)/.test(name))return null;
   if (/^tofu\b/.test(name) || normalize(food.category)==='tofu') return 'tofu';
   return types.get(normalize(food.category))??
-    (/^(?:oeuf|ouf)s?\b/.test(name)?'eggs':
-    /^(?:poulet|dinde|veau|boeuf|bouf|porc|agneau|canard|lapin|mouton|viande)\b/.test(name)?'meat':
+    (/^(?:oeuf|œuf)s?\b/.test(name)?'eggs':
+    /^(?:poulet|dinde|veau|boeuf|bœuf|porc|agneau|canard|lapin|mouton|viande)\b/.test(name)?'meat':
     /^(?:saumon|cabillaud|thon|truite|merlu|colin|dorade|sardine|maquereau|poisson)\b/.test(name)?'fish':
     /^(?:riz|pates|pain|semoule|quinoa|pommes? de terre|bagels?)\b/.test(name)||part==='starch'&&!food.category?'starch':part==='vegetables'&&!food.category?'vegetables':null);
 }

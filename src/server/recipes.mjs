@@ -190,8 +190,8 @@ export async function updateRecipeSettings(pool, id, data) {
       await client.query('UPDATE recipes SET name=$3 WHERE id=$1 AND household_id=$2',[id,data.householdId,data.name]);
       const parts=await client.query('SELECT serving_part FROM recipes WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part_active',[id,data.householdId]);
       const keys=new Set(parts.rows.map(row=>row.serving_part));
-      const labels={main:keys.has('vegetables')?'Viande / prot�ines':keys.has('starch')?'Viande et l�gumes':'Pr�paration enti�re',vegetables:'L�gumes',starch:'F�culents'};
-      for(const [part,label] of Object.entries(labels))await client.query('UPDATE recipes SET name=$3 WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part=$4 AND serving_part_active',[id,data.householdId,`${data.name} - ${label}`,part]);
+      const labels={main:keys.has('vegetables')?'Viande / protéines':keys.has('starch')?'Viande et légumes':'Préparation entière',vegetables:'Légumes',starch:'Féculents'};
+      for(const [part,label] of Object.entries(labels))await client.query('UPDATE recipes SET name=$3 WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part=$4 AND serving_part_active',[id,data.householdId,`${data.name} — ${label}`,part]);
     }
     const recipe = await readRecipe(client, id);
     await client.query('COMMIT');

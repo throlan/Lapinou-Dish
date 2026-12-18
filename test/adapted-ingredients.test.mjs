@@ -40,7 +40,7 @@ test('quinoa bowl preserves the cooked chicken reference within the four fictiti
 
 test('salmon, eggs and skyr keep independent recipe quantities and whole eggs',()=>{
   const lines=[
-    line('oufs','egg','piece',50,70,{behavior:'fixed-per-person',target:2}),
+    line('œufs','egg','piece',50,70,{behavior:'fixed-per-person',target:2}),
     line('saumon','fish','g',1,1.75,{behavior:'fixed-per-person',target:75,roundingStep:5}),
     line('skyr','culturedDairy','g',1,.6,{behavior:'fixed-per-person',target:100}),
     line('riz','starch','g',1,3.5,{behavior:'adjust-calories'},{foodCookingFactor:3}),

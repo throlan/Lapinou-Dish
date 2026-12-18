@@ -50,13 +50,13 @@ export async function syncServingParts(client, id, data) {
   for (const [part, weight] of Object.entries(data.servingWeights)) {
     const childId = old.rows.find(row => row.serving_part === part)?.id ?? randomUUID();
     childParts.push({id:childId,part,weight});
-    const label = part === 'main' ? (Object.hasOwn(data.servingWeights,'vegetables') ? 'Viande / prot�ines' : Object.hasOwn(data.servingWeights,'starch') ? 'Viande et l�gumes' : 'Pr�paration enti�re') : part === 'vegetables' ? 'L�gumes' : 'F�culents';
+    const label = part === 'main' ? (Object.hasOwn(data.servingWeights,'vegetables') ? 'Viande / protéines' : Object.hasOwn(data.servingWeights,'starch') ? 'Viande et légumes' : 'Préparation entière') : part === 'vegetables' ? 'Légumes' : 'Féculents';
     await client.query(
       `INSERT INTO recipes(id,household_id,name,description,yield_amount,yield_unit_id,recipe_type,production_type,meal_moments,parent_recipe_id,serving_part)
        VALUES($1,$2,$3,$4,$5,'g',$6,$7,$8,$9,$10)
        ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,yield_amount=EXCLUDED.yield_amount,
          recipe_type=EXCLUDED.recipe_type,production_type=EXCLUDED.production_type,meal_moments=EXCLUDED.meal_moments,version=recipes.version+1,updated_at=now()`,
-      [childId,data.householdId,`${data.name} - ${label}`,data.description,weight,part === 'main' ? data.recipeType : 'accompaniment',data.productionType,data.mealMoments,id,part]);
+      [childId,data.householdId,`${data.name} — ${label}`,data.description,weight,part === 'main' ? data.recipeType : 'accompaniment',data.productionType,data.mealMoments,id,part]);
     await client.query('DELETE FROM recipe_lines WHERE recipe_id=$1', [childId]);
     for (const [index, line] of data.lines.filter(line => line.servingPart === part).entries()) {
       await client.query('INSERT INTO recipe_lines(id,recipe_id,food_id,quantity,unit_id,sort_order,ingredient_recipe_id,cooking_factor,cooking_state,portion_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)', [randomUUID(),childId,line.foodId,line.quantity,line.unitId,index,line.recipeId??null,null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})]);
