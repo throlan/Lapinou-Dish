@@ -129,6 +129,8 @@ export async function completeRoutine(pool, householdId, routineId) {
 export function validateProductionInput(input) {
   if(input?.plannedMealId!=null&&!isUuid(input.plannedMealId))return {error:'invalid-production-period'};
   const split = input?.servingQuantities != null;
+  const adapted=input?.adaptedComposition===true;
+  if(adapted&&(!split||!input.plannedStart||!input.plannedEnd||input.extraProductionId))return {error:'invalid-production-parts'};
   if (!input || typeof input !== 'object' || !isUuid(input.householdId) || !isUuid(input.recipeId)
     || !isDate(input.producedOn)
     || (!split && (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 100000))
@@ -136,7 +138,7 @@ export function validateProductionInput(input) {
     || (input.note != null && (typeof input.note !== 'string' || input.note.length > 500))
     || (input.requestId != null && !isUuid(input.requestId))
     || (input.extraProductionId != null && !isUuid(input.extraProductionId))) return { error: 'invalid-production' };
-  if (split && (!Array.isArray(input.servingQuantities) || input.servingQuantities.length < 2 || input.servingQuantities.length > 3
+  if (split && (!Array.isArray(input.servingQuantities) || input.servingQuantities.length < (adapted?1:2) || input.servingQuantities.length > (adapted?500:3)
     || input.servingQuantities.some(part => !part || !isUuid(part.recipeId) || !Number.isFinite(part.quantity)
       || part.quantity < 0 || part.quantity > 100000 || Math.abs(part.quantity * 100000 - Math.round(part.quantity * 100000)) > 0.000001)
     || new Set(input.servingQuantities.map(part => part.recipeId)).size !== input.servingQuantities.length
@@ -150,6 +152,7 @@ export function validateProductionInput(input) {
     requestId: input.requestId ?? null,
     extraProductionId:input.extraProductionId??null,
     plannedStart:input.plannedStart??null,plannedEnd:input.plannedEnd??null,...(input.plannedMealId?{plannedMealId:input.plannedMealId}:{}),
+    ...(adapted?{adaptedComposition:true}:{}),
     ...(split ? {servingQuantities:input.servingQuantities.map(part=>({recipeId:part.recipeId,quantity:part.quantity}))} : {}),
   } };
 }
@@ -170,7 +173,7 @@ export async function addStockLot(pool, input) {
     if(input.plannedMealId){
       const meal=await client.query('SELECT meal_date::text AS date FROM planned_meals WHERE id=$1 AND household_id=$2',[input.plannedMealId,input.householdId]);
       if(!meal.rows.length||input.plannedStart!==meal.rows[0].date||input.plannedEnd!==meal.rows[0].date){await client.query('ROLLBACK');return {error:'invalid-production-period'};}
-      const used=await client.query('SELECT 1 FROM planned_meal_items i JOIN recipes r ON r.id=i.recipe_id WHERE i.meal_id=$1 AND (r.id=$2 OR r.parent_recipe_id=$2)',[input.plannedMealId,input.recipeId]);
+      const used=await client.query('SELECT 1 FROM planned_meal_items i JOIN recipes r ON r.id=i.recipe_id WHERE i.meal_id=$1 AND (r.id=$2 OR r.parent_recipe_id=$2 OR r.choice_origin->>\'adaptedFrom\'=$2::text)',[input.plannedMealId,input.recipeId]);
       if(!used.rows.length){await client.query('ROLLBACK');return {error:'recipe-not-in-meal'};}
     }
 
@@ -210,8 +213,15 @@ export async function addStockLot(pool, input) {
     }
     let quantity=input.quantity,parts=null;
     if (requestedParts) {
-      parts=await client.query('SELECT id,yield_amount FROM recipes WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part_active FOR SHARE',[input.recipeId,input.householdId]);
-      if (!recipe.rows[0].separate_starch || parts.rows.length < 2 || parts.rows.length!==Object.keys(requestedParts).length
+      if(input.adaptedComposition){
+        const requirements=await recipeRequirements(client,input.householdId,input.plannedStart,input.plannedEnd,{mealId:input.plannedMealId??null,includeUntracked:true});
+        const expected=requirements.preparations.filter(p=>p.adaptedFrom===input.recipeId);
+        if(expected.length!==Object.keys(requestedParts).length||expected.some(p=>!Object.hasOwn(requestedParts,p.recipeId)||Math.abs(requestedParts[p.recipeId]-p.toMakeQuantity)>0.00001)){
+          await client.query('ROLLBACK');return {error:'invalid-production-parts'};
+        }
+        parts=await client.query(`SELECT id,yield_amount FROM recipes WHERE household_id=$1 AND id=ANY($2::uuid[]) AND choice_instance AND choice_origin->>'adaptedFrom'=$3 AND yield_unit_id='g' AND production_type<>'none' FOR SHARE`,[input.householdId,Object.keys(requestedParts),input.recipeId]);
+      }else parts=await client.query('SELECT id,yield_amount FROM recipes WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part_active FOR SHARE',[input.recipeId,input.householdId]);
+      if (!recipe.rows[0].separate_starch || parts.rows.length < (input.adaptedComposition?1:2) || parts.rows.length!==Object.keys(requestedParts).length
         || parts.rows.some(part=>!Object.hasOwn(requestedParts,part.id))) {
         await client.query('ROLLBACK');return {error:'invalid-production-parts'};
       }
