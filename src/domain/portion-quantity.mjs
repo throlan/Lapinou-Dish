@@ -1,6 +1,7 @@
 const roundingSteps = Object.freeze({
   meat: { g: 10 },
   fish: { g: 10 },
+  tofu: { g: 10 },
   starch: { g: 10 },
   vegetable: { g: 10 },
   frozenVegetable: { g: 10 },

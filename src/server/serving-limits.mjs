@@ -9,14 +9,31 @@ const types=new Map([
 const normalize=value=>String(value??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
 export function ingredientKind(food,part){
-  const name=normalize(food.name).replace(/^(?:filet|blanc|escalope|steak|pave) (?:de |d['’])?/, '');
-  if(/^(?:blanc|jaune) d['’](?:oeuf|œuf)|(?:oeuf|œuf), (?:blanc|jaune)/.test(name))return null;
-  if (/^tofu\b/.test(name) || normalize(food.category)==='tofu') return 'tofu';
-  return types.get(normalize(food.category))??
+  const rawName=normalize(food.name),category=normalize(food.category);
+  // Sauces and dairy are never principal proteins, even with an erroneous category.
+  if(/^(?:skyr|fromage blanc|yaourt|yogourt|petit[- ]suisse|faisselle|jus de citron|sauce)\b/.test(rawName))return null;
+  if(/^(?:tofu|tempeh|seitan|proteines? (?:de soja|vegetales?) texturees?|steak(?:s)? (?:vegg(?:ie|y)|vegetal|vegetaux|vegetariens?|de soja|de lentilles)|galette(?:s)? (?:vegetale|vegetales|de soja))\b/.test(rawName)||
+    ['tofu','tempeh','seitan','substituts vegetaux de viande','alternatives vegetales a la viande'].includes(category))return 'tofu';
+  const name=rawName.replace(/^(?:filet|blanc|escalope|steak|pave) (?:de |d['’])?/, '');
+  if(/^(?:blanc|jaune) d['’](?:oeuf|œuf)|(?:oeuf|œuf), (?:blanc|jaune)/.test(rawName))return null;
+  return types.get(category)??
     (/^(?:oeuf|œuf)s?\b/.test(name)?'eggs':
     /^(?:poulet|dinde|veau|boeuf|bœuf|porc|agneau|canard|lapin|mouton|viande)\b/.test(name)?'meat':
     /^(?:saumon|cabillaud|thon|truite|merlu|colin|dorade|sardine|maquereau|poisson)\b/.test(name)?'fish':
     /^(?:riz|pates|pain|semoule|quinoa|pommes? de terre|bagels?)\b/.test(name)||part==='starch'&&!food.category?'starch':part==='vegetables'&&!food.category?'vegetables':null);
+}
+
+// The portion rule cannot promote a non-protein food into the principal protein group.
+const proteinKinds=new Set(['meat','fish','egg','tofu']);
+export function partitionIngredientClassification(food,part,rule={}){
+  const inferred=food?ingredientKind(food,part):null;
+  const kind={eggs:'egg',vegetables:'vegetable'}[inferred]??inferred;
+  const actualProtein=proteinKinds.has(kind);
+  const requested=rule.ingredientKind;
+  return {
+    ingredientKind:actualProtein?kind:proteinKinds.has(requested)?kind:requested??kind,
+    primaryProtein:actualProtein&&rule.primaryProtein!==false,
+  };
 }
 
 export function suggestedIngredientService(food) {
