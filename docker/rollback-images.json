@@ -1,9 +1,56 @@
 [
-  {"version":"0.2.95","digest":"sha256:f293a9eaa3964d72f8f5d0116a0db5e9ce40017a4d05e862d4874d7b3037457a","revision":"50ab3db3d3c5f4b5b13849705d66b791483ab7fb"},
-  {"version":"0.2.96","digest":"sha256:56605545eca8cf784b72c719ea6267a22d4bc2ad1e92cee4dc21cbaa1238060c","revision":"d7e6a6ca85f63bc3dcad22d5075c511bcdc95259"},
-  {"version":"0.2.97","digest":"sha256:4bdb87f70c916380890b6bb0dcf8e8464bb8e4027aaa0f14e5bf80db41e1c1c6","revision":"5d90528e2dd26f3b836221959be9a86379988231"},
-  {"version":"0.2.98","digest":"sha256:112c02fd2a62a4f5469997c2aec3ef334b64aeaf231273eef67514fd82eceea3","revision":"be007ef6b030bf22f800cbb703117227b9d2e578"},
-  {"version":"0.2.99","digest":"sha256:28b7a048ccb11760ce446bea3a7315b60c943fad55a30932eb48ffc008686bbb","revision":"a98f750fee05e7d14c5012d8507b3b64d3cf6ab2"},
-  {"version":"0.3.32","digest":"sha256:defb5b021e29975bbc6ab96576d791d54e3ca622a690082ed33341c6d87301ea","revision":"bab03e3532c923c09da327f70b65b5fcb8fdc7ee"},
-  {"version":"0.18.17","digest":"sha256:93340dca151ddf707f9c96886311f3abac6c3c66ba072e8a3f111eb263931b2c"}
+  {
+    "version": "0.2.95",
+    "digest": "sha256:f293a9eaa3964d72f8f5d0116a0db5e9ce40017a4d05e862d4874d7b3037457a",
+    "revision": "50ab3db3d3c5f4b5b13849705d66b791483ab7fb"
+  },
+  {
+    "version": "0.2.96",
+    "digest": "sha256:56605545eca8cf784b72c719ea6267a22d4bc2ad1e92cee4dc21cbaa1238060c",
+    "revision": "d7e6a6ca85f63bc3dcad22d5075c511bcdc95259"
+  },
+  {
+    "version": "0.2.97",
+    "digest": "sha256:4bdb87f70c916380890b6bb0dcf8e8464bb8e4027aaa0f14e5bf80db41e1c1c6",
+    "revision": "5d90528e2dd26f3b836221959be9a86379988231"
+  },
+  {
+    "version": "0.2.98",
+    "digest": "sha256:112c02fd2a62a4f5469997c2aec3ef334b64aeaf231273eef67514fd82eceea3",
+    "revision": "be007ef6b030bf22f800cbb703117227b9d2e578"
+  },
+  {
+    "version": "0.2.99",
+    "digest": "sha256:28b7a048ccb11760ce446bea3a7315b60c943fad55a30932eb48ffc008686bbb",
+    "revision": "a98f750fee05e7d14c5012d8507b3b64d3cf6ab2"
+  },
+  {
+    "version": "0.3.32",
+    "digest": "sha256:defb5b021e29975bbc6ab96576d791d54e3ca622a690082ed33341c6d87301ea",
+    "revision": "bab03e3532c923c09da327f70b65b5fcb8fdc7ee"
+  },
+  {
+    "version": "0.18.16",
+    "digest": "sha256:2d8304989050321ff60026d6465d482bb6b402208ab313f73abe3f7a773112ed",
+    "revision": "12afe9b9305627f87180676839240a7589de2f0b"
+  },
+  {
+    "version": "0.18.17",
+    "digest": "sha256:93340dca151ddf707f9c96886311f3abac6c3c66ba072e8a3f111eb263931b2c"
+  },
+  {
+    "version": "0.19.0",
+    "digest": "sha256:263ddb903081c3530ce5f03d08dc85c45fa158fab60105750fc0dd731d811c36",
+    "revision": "a70b4f9bcbee9dc135040746e297700da8e44115"
+  },
+  {
+    "version": "0.19.1",
+    "digest": "sha256:855921432b04a408a8b05387ce0efaa89316e814bd0b048d9978f3b4c497225f",
+    "revision": "fcb8ff5315562b297908774229e9b89586c3cf1d"
+  },
+  {
+    "version": "0.19.2",
+    "digest": "sha256:ae88c6abc5a793175c6f1bdb14933d9fcfff1c235ef4fa8ef207d5a6c0cdcbb3",
+    "revision": "f47f08f51b12ab64562dffd6edf4cc284177ed8c"
+  }
 ]

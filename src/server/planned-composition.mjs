@@ -210,7 +210,8 @@ async function ingredientInputs(client,source,graph) {
       ingredientKind:rule.ingredientKind??inferredKind,primaryProtein:rule.primaryProtein??['meat','fish','tofu','eggs'].includes(kind),
       ingredient:{...rule,referenceId:rule.referenceIndex},
       cookingState:line.recipeId?'already_cooked':line.cookingState,
-      ingredientCookingFactor:line.cookingFactor,foodCookingFactor:line.foodCookingFactor??source.cookingFactors?.[line.servingPart]});
+      ingredientCookingFactor:line.cookingFactor,foodCookingFactor:line.foodCookingFactor,
+      legacyCookingFactor:source.cookingFactors?.[line.servingPart]});
   }
   return result;
 }
@@ -235,3 +236,4 @@ async function compositionRecipe(client,householdId,source,preparation,part) {
     [snapshot.id,JSON.stringify(origin)]);
   return snapshot;
 }
+

@@ -88,3 +88,13 @@ test('a fixed quantity is flagged when its rounding step would change the reques
   assert.equal(result.lines,null);
   assert.deepEqual(result.warnings,[{code:'rounding-step-outside-bounds',lineId:'saumon'}]);
 });
+
+test('explicit cooking state ignores obsolete recipe factors and retains raw weight',()=>{
+  const base={id:'x',unitId:'g',gramsPerUnit:1,kcalPerUnit:1,originalQuantity:100,ingredient:{behavior:'fixed-per-preparation',target:100},foodCookingFactor:.75,ingredientCookingFactor:1};
+  const options={servings:1,maximumCookedG:1000,targetKcal:100};
+  assert.equal(adaptIngredients([{...base,cookingState:'cooked_from_raw'}],options).cookedG,75);
+  assert.equal(adaptIngredients([{...base,cookingState:'served_raw'}],options).cookedG,100);
+  assert.equal(adaptIngredients([{...base,cookingState:'already_cooked'}],options).cookedG,100);
+  const missing=adaptIngredients([{...base,cookingState:'cooked_from_raw',foodCookingFactor:null}],options);
+  assert.ok(missing.warnings.some(w=>w.code==='missing-cooking-factor'));
+});

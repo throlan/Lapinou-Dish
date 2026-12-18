@@ -50,6 +50,8 @@ test('the same food stays raw in one recipe and uses its catalogue yield only wh
     assert.equal(validateRecipeInput({householdId:household,name:'Erreur',yield:{amount:1,unitId:'portion'},lines:[{foodId:food,quantity:100,unitId:'g',cookingState:'guess'}]}).error,'invalid-cooking-state');
     assert.equal(raw.lines[0].cookingState,'served_raw');
     assert.equal(cooked.lines[0].cookingState,'cooked_from_raw');
+    const obsolete=validateRecipeInput({householdId:household,name:'Ancien coefficient',yield:{amount:1,unitId:'portion'},lines:[{foodId:food,quantity:100,unitId:'g',cookingState:'cooked_from_raw',cookingFactor:.9}]});
+    assert.equal(obsolete.data.lines[0].cookingFactor,null);
     assert.deepEqual([raw,cooked,ready].map(recipe=>recipe.servingParts[0].yield.amount),[100,70,100]);
     assert.equal((await updateFood(pool,food,validateFoodInput({cookingFactor:null}).data)).error,'cooking-factor-in-use');
     const graph=await loadRecipeGraph(pool,household);
@@ -66,3 +68,4 @@ test('the same food stays raw in one recipe and uses its catalogue yield only wh
     assert.equal(rawWithoutFactor.lines[0].cookingState,'served_raw');
   }finally{await db.close();}
 });
+
