@@ -70,3 +70,7 @@ n'est introduite par défaut dans ce changement.
 ### Préparation des compositions adaptées (0.19.6)
 
 Les instantanés par service restent distincts pour les menus, les stocks et les courses. La vue Cuisiner regroupe les instantanés d'une même recette séparée, additionne les ingrédients par service et conserve les unités d'origine. Elle utilise les quantités exactes restantes après couverture par le stock ; elles sont modifiables depuis le calendrier, pas par redimensionnement de la recette de base. Une production groupée crée un lot parent technique et les lots des instantanés dans une seule transaction. Les instructions historiques de la recette sont conservées ; les quantités des menus priment.
+
+### Affichage du calendrier (0.19.7)
+
+Les instantanés adaptés d'une recette ont un seul titre dans le calendrier (sans suffixes techniques). Dans le détail des repas, les quantités en grammes des services sont indiquées comme servies ; si la charge de viande, poisson ou tofu est connue, son équivalent avant cuisson est affiché séparément. Le test de non-régression vérifie qu'un rendement fictif de 385 g pour 500 g crus et une quantité crue configurée de 200 g donnent 154 g servis, et que quatre portions demandent 800 g crus. Les portions déjà enregistrées ne sont pas modifiées sans recalcul et enregistrement explicites. Le moteur, les stocks et Cuisiner restent inchangés.

@@ -92,3 +92,24 @@ test('suggests a serving mode only when the yield or explicit instructions suppo
   assert.deepEqual(suggestRecipePortioning({...input,instructions:'Servir le riz à part.'}),{mode:'separate',parts:['main','starch','main']});
   assert.deepEqual(suggestRecipePortioning({...input,instructions:'Servir chaque composant séparément.'}),{mode:'three',parts:['main','starch','vegetables']});
 });
+
+test('calendar titles group adapted snapshots without losing genuine recipe variants',async()=>{
+ const {calendarMealTitle,calendarRecipeName}=await import('../web/recipe-directory.js');
+ const source={id:'bowl',name:'Bowl saumon — édition maison'};
+ const snapshots=['portions adaptées','féculents adaptés','légumes adaptés'].map((suffix,index)=>({role:index?'accompaniment':'main',recipe:{name:source.name+' — '+suffix,choiceOrigin:{adaptedFrom:source.id}}}));
+ assert.equal(calendarMealTitle({items:snapshots},[source]),source.name);
+ assert.equal(calendarMealTitle({items:snapshots}),source.name);
+ assert.equal(calendarMealTitle({items:[...snapshots,{role:'accompaniment',recipe:{name:'Salade verte'}}]}),source.name+' + Salade verte');
+ assert.equal(calendarRecipeName({name:'Flan — topping : sirop',choiceOrigin:{templateId:'flan'}}),'Flan — topping : sirop');
+ assert.equal(calendarRecipeName({parentRecipeId:'r',parentRecipeName:'Recette classique',name:'Recette classique — viande'}),'Recette classique');
+});
+
+test('served and raw protein weights are displayed separately only when the conversion is known',async()=>{
+ const {calendarRawProteinMass}=await import('../web/recipe-directory.js');
+ const beef={yield:{unitId:'g'},servingPart:'main',servingLoad:{meat:500/385}};
+ assert.ok(Math.abs(calendarRawProteinMass(beef,154)-200)<1e-8);
+ assert.ok(Math.abs(calendarRawProteinMass(beef,200)-259.74025974026)<1e-8);
+ assert.equal(calendarRawProteinMass({...beef,servingLoad:{meat:null}},154),null);
+ assert.equal(calendarRawProteinMass({...beef,servingLoad:{eggs:1/50}},154),null);
+ assert.equal(calendarRawProteinMass({...beef,servingPart:'starch'},154),null);
+});

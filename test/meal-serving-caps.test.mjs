@@ -114,3 +114,13 @@ test('the ingredient load separates raw protein, cooked starch and counted eggs'
   const result=cappedMealPortions([missing],500);assert.equal(result.proposals[0].quantity,null);assert.ok(result.warnings.length);
 });
 
+
+test('legacy split meat service converts the configured raw grams to stored served grams exactly once',()=>{
+ const line={quantity:500,unitId:'g',cookingState:'legacy',foodCookingFactor:.77};
+ const load=servingIngredientLoad(line,{name:'Boeuf, steak haché 5% MG cru',category:'Viandes',gramsPerUnit:{}},{},'main');
+ const plate=rows(['main','starch','vegetables'],[{meat:load.meat/385},{starch:1},{vegetables:1}],[1,1,.5]);
+ const result=cappedMealPortions(plate,550,undefined,{commonProteinG:200});
+ close(result.proposals[0].quantity,154);
+ close(result.proposals[0].quantity*500/385,200);
+ close(4*result.proposals[0].quantity*500/385,800);
+});
