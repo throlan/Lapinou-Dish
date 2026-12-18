@@ -124,3 +124,22 @@ test('retired recipe parts do not block current production or create phantom lot
  assert.equal((await pool.query('SELECT count(*) FROM stock_lots WHERE parent_lot_id=$1',[free.id])).rows[0].count,2);
  }finally{await db.close();}
 });
+
+test('confirmed kitchen weights drive ingredient deductions, cancellation and replay without changing finished yields',async()=>{
+ const f=await fixture('three');const {db,pool,h,recipe,input}=f;
+ try{
+  const parts=recipe.servingParts.map(p=>({recipeId:p.id,quantity:p.servingPart==='starch'?300:0}));
+  await saveIngredientStock(pool,{householdId:h,foodId:f.starch,quantityG:1000,minimumG:0,targetG:0,leadDays:0,version:0});
+  const ingredientAdjustments=[{foodId:f.starch,unitId:'g',expectedQuantity:75,quantity:80}];
+  const request={...input,servingQuantities:parts,ingredientAdjustments};
+  const lot=await addStockLot(pool,request);assert.equal(lot.error,undefined);
+  assert.equal((await listIngredientStock(pool,h)).find(s=>s.foodId===f.starch).quantityG,920);
+  assert.equal((await listStock(pool,h)).find(s=>s.recipeId===parts.find(p=>p.quantity).recipeId).producedQuantity,300);
+  assert.equal((await addStockLot(pool,request)).replayed,true);
+  assert.equal((await addStockLot(pool,{...request,ingredientAdjustments:[{...ingredientAdjustments[0],quantity:70}]})).error,'production-request-conflict');
+  await cancelStockLot(pool,h,lot.id);
+  assert.equal((await listIngredientStock(pool,h)).find(s=>s.foodId===f.starch).quantityG,1000);
+  assert.equal((await addStockLot(pool,{...request,requestId:randomUUID(),ingredientAdjustments:[{...ingredientAdjustments[0],expectedQuantity:76}]})).error,'production-ingredients-changed');
+  assert.equal((await listIngredientStock(pool,h)).find(s=>s.foodId===f.starch).quantityG,1000);
+ }finally{await db.close();}
+});

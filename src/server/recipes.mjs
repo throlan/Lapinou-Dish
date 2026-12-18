@@ -535,7 +535,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
     recipeArchived:row.recipe_archived??false,replacedByRecipeId:row.replaced_by_recipe_id??null,outputUnits:row.output_units??{},minimumProductionAmount:Number(row.minimum_production_amount??0),minimumProductionUnitId:row.minimum_production_unit_id??row.yield_unit_id,
     yield: { amount: Number(row.yield_amount), unitId: row.yield_unit_id },
     lines: lines.map((line, index) => ({ ...line, foodName: line.foodName??foodById.get(line.foodId)?.name ?? null,
-      suggestedServingPart: suggestedIngredientService(foodById.get(line.foodId)),
+      suggestedServingPart: suggestedIngredientService(foodById.get(line.foodId)), foodCategory:foodById.get(line.foodId)?.category??null,
       ...(foodById.get(line.foodId)?.portionRules?.[line.unitId]?{foodPortionRule:foodById.get(line.foodId).portionRules[line.unitId]}:{}), resolved: !nutrition.unresolvedLineIndexes.includes(index) })),
     nutrition:row.choice_origin?.adaptedFrom?row.choice_origin.nutrition??nutrition:nutrition,
   };

@@ -27,6 +27,7 @@ import { PLATE_PARTS, validPlateRatios, SERVING_CAP_FIELDS, COMMON_PROTEIN_G, ef
 import { batchCookingWindow } from './preparation-weeks.js';
 import { clampFoodPageOffset } from './food-pagination.js';
 import {catalogueCurrent,catalogueSame,catalogueSelectionIssue,catalogueExclusion,filterCatalogueReview,catalogueReviewCsv} from './catalogue-review.js';
+import { roundCookingLines, cookingAdjustments, formatKitchenFraction } from './cooking-quantities.js';
 import { groupPreparations, suggestedProductionQuantity, suggestedServingQuantities, scaledIngredients, scaledSourceIngredients, productionRecipe, cookingYield, adaptedCookingRecipe, adaptedServiceTotals, adaptedPersonPortions, adaptedServiceLabels } from './cooking-sheet.js';
 import { calendarMealTitle, calendarRecipeName, calendarRawProteinMass, recipeEnergyBadge, ingredientCookingFactor, recipeServiceChoices, recipeServiceMode, recipePortioningLabels, recipePortioningMode, suggestRecipePortioning, recipeDisplayPreferences, filterRecipeDirectory, recipeCardForSource, recipeMissingData, recipeMomentLabel, recipeTypeLabel, recipePlanningLabel } from './recipe-directory.js';
 
@@ -1841,7 +1842,7 @@ function renderFoodPortionRules(form,rules={},readOnly=false){
   if(!panel||!units)return;
   form.dataset.foodPortionRules=JSON.stringify(rules);
   foodEditorDialog.setAvailable('portioning',!readOnly);
-  units.replaceChildren(...[['g','Grammes'],['ml','Millilitres'],['piece','Pièces']].map(([unit,text])=>{
+  units.replaceChildren(...[['g','Grammes'],['ml','Millilitres'],['piece','Pièces'],['tsp','C. à café'],['tbsp','C. à soupe']].map(([unit,text])=>{
     const label=document.createElement('label');
     const input=document.createElement('input');input.type='number';input.min='0.00001';input.step='any';
     input.dataset.foodPortionUnit=unit;
@@ -2689,9 +2690,15 @@ function renderCookingIngredients(){
   const equivalent=$('#cook-equivalent');equivalent.hidden=!free||!recipe.servingParts?.length;
   equivalent.textContent=free&&Number.isFinite(quantity)&&quantity>0&&recipe.servingParts?.length
     ?`Poids total estimé : ${formatQty(cookingYield(recipe).amount*quantity/recipe.yield.amount)} g pour ${formatQty(quantity)} ${recipe.yield.unitId}.` : '';
+  if(cookingState)cookingState.ingredientAdjustments=[];
+  const rounding=$('#cook-rounding');
+  rounding.disabled=!recipe.productionType||recipe.productionType==='none';
   if(!Number.isFinite(quantity)||quantity<=0)return;
   const names=recipe.cookingAdapted?adaptedServiceLabels:{main:recipe.servingParts?.length>2?'Viande et protéines':'Préparation principale',vegetables:'Légumes',starch:'Féculents'};
-  const lines=(free?scaledSourceIngredients(recipe,quantity):scaledIngredients(recipe,quantity,servingQuantities)).filter(line=>line.scaledQuantity>0),parts=[...new Set(lines.map(line=>line.servingPart??'main'))];
+  const exactLines=(free?scaledSourceIngredients(recipe,quantity):scaledIngredients(recipe,quantity,servingQuantities)).filter(line=>line.scaledQuantity>0);
+  const lines=rounding.checked&&!rounding.disabled?roundCookingLines(exactLines,recipe.recipeType):exactLines;
+  if(cookingState)cookingState.ingredientAdjustments=cookingAdjustments(lines);
+  const parts=[...new Set(lines.map(line=>line.servingPart??'main'))];
   for(const part of parts){
     const section=document.createElement('section');section.className='cook-part';
     if(parts.length>1){const heading=document.createElement('h4');heading.textContent=names[part]??part;section.append(heading);}
@@ -2699,7 +2706,9 @@ function renderCookingIngredients(){
     for(const line of lines.filter(item=>(item.servingPart??'main')===part)){
       const entry=document.createElement('li'),label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';
       const unitLabel={piece:line.scaledQuantity===1?'pièce':'pièces',slice:line.scaledQuantity===1?'tranche':'tranches',portion:line.scaledQuantity===1?'portion':'portions',tsp:'c. à café',tbsp:'c. à soupe',pinch:'pincée(s)',scoop:'dosette(s)',cup:'tasse(s)'}[line.unitId]??line.unitId;
-      label.append(check,document.createTextNode(` ${formatQty(line.scaledQuantity)} ${unitLabel} · ${line.foodName??'Aliment à vérifier'}`));entry.append(label);
+      const fraction=['tsp','tbsp','piece'].includes(line.unitId)?formatKitchenFraction(line.scaledQuantity):null;
+      label.append(check,document.createTextNode(` ${fraction??formatQty(line.scaledQuantity)} ${unitLabel} · ${line.foodName??'Aliment à vérifier'}`));entry.append(label);
+      if(line.exactQuantity!=null)label.title='Quantité théorique : '+formatQty(line.exactQuantity)+' '+unitLabel;
       if(line.recipeId){const link=document.createElement('button');link.type='button';link.className='text-button';link.textContent='Voir la préparation';link.addEventListener('click',()=>{$('#cook-dialog').close();showRecipeCard(line.recipeId);});entry.append(link);}
       list.append(entry);
     }
@@ -2848,7 +2857,7 @@ function openCookingSheet(recipeId,quantity,productionDate,planned,initialMode='
 
   const recipe=state.recipes.find(item=>item.id===recipeId);if(!recipe)return;
   cookingRecipeId=recipeId;cookingRequest=null;cookingPartInputs=[];
-  const form=$('#cook-form');form.reset();$('#cook-mode').value=initialMode;
+  const form=$('#cook-form');form.reset();$('#cook-mode').value=initialMode;$('#cook-rounding').checked=true;
   $('#cook-mode').options[0].disabled=Boolean(planned?.unavailable);
   cookingState={mode:'menus',planned,menuQuantity:String(planned?.adapted?suggestedProductionQuantity(planned,adaptedCookingRecipe(recipe,planned)):quantity??0),menuParts:suggestedServingQuantities(planned,planned?.adapted?adaptedCookingRecipe(recipe,planned):recipe),freeQuantity:String(planned?.extraProduction?.quantity??recipe.yield.amount)};
   $('#save-cook').disabled=false;
@@ -2870,6 +2879,7 @@ $('#cook-dialog')?.addEventListener('close',()=>stopCookingInstagram());
 $('#cook-dialog')?.addEventListener('cancel',()=>stopCookingInstagram());
 $('#cook-mode')?.addEventListener('change',configureCookingMode);
 $('#cook-form')?.elements.quantity.addEventListener('input',renderCookingIngredients);
+$('#cook-rounding')?.addEventListener('change',renderCookingIngredients);
 for(const id of ['close-cook-dialog','cancel-cook'])$('#'+id)?.addEventListener('click',()=>$('#cook-dialog').close());
 $('#cook-form')?.addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget,recipe=currentCookingRecipe(),button=$('#save-cook');
@@ -2887,6 +2897,7 @@ $('#cook-form')?.addEventListener('submit',async event=>{
   if(servingQuantities && !servingQuantities.some(part=>part.quantity>0)){showMessage($('#cook-message'),'Aucune quantité à fabriquer pour ces menus.');return;}
   const payload={householdId:state.household.id,recipeId:free||servingQuantities?recipe.id:productionRecipe(recipe).id,producedOn:form.elements.producedOn.value,
     ...(servingQuantities?{servingQuantities,...(recipe.cookingAdapted?{adaptedComposition:true}:{})}:{quantity:Number(form.elements.quantity.value)}),storage:form.elements.storage.value,note:form.elements.note.value,...productionPeriod(form),...(cookingState?.planned?.extraProduction?{extraProductionId:cookingState.planned.extraProduction.id}:{})};
+  if(cookingState?.ingredientAdjustments?.length)payload.ingredientAdjustments=cookingState.ingredientAdjustments;
   const fingerprint=JSON.stringify(payload);if(cookingRequest?.fingerprint!==fingerprint)cookingRequest={fingerprint,requestId:newProductionRequestId()};
   button.disabled=true;let saved=false;
   try{
@@ -2900,7 +2911,7 @@ $('#cook-form')?.addEventListener('submit',async event=>{
   }catch(error){const body=error.body??{};
     showMessage($('#cook-message'),body.error==='prepared-component-insufficient'
       ?'Prépare d’abord '+body.name+' : '+formatQty(body.requiredQuantity)+' '+body.unitId+' nécessaires, '+formatQty(body.availableQuantity)+' disponibles.'
-      :body.error==='extra-production-not-pending'?'Cette préparation a déjà été produite ou retirée du planning. Ferme la fiche et actualise la liste.':body.error==='extra-production-mismatch'?'La préparation prévue a changé. Ferme la fiche et rouvre Cuisiner depuis son planning.':body.error==='invalid-production-period'?'Choisis une plage de menus valide (63 jours maximum).':body.error==='invalid-production-parts'?'La composition de cette recette a changé. Actualise la page et rouvre la fiche Cuisiner avant de réessayer.':'Production non enregistrée : '+(body.error??error.message));}
+      :body.error==='extra-production-not-pending'?'Cette préparation a déjà été produite ou retirée du planning. Ferme la fiche et actualise la liste.':body.error==='extra-production-mismatch'?'La préparation prévue a changé. Ferme la fiche et rouvre Cuisiner depuis son planning.':body.error==='invalid-production-period'?'Choisis une plage de menus valide (63 jours maximum).':body.error==='production-ingredients-changed'?'Les quantités de la recette ont changé. Rouvre la fiche Cuisiner avant de confirmer.':body.error==='invalid-production-parts'?'La composition de cette recette a changé. Actualise la page et rouvre la fiche Cuisiner avant de réessayer.':'Production non enregistrée : '+(body.error??error.message));}
   finally{button.disabled=saved;}
 });
 try{
