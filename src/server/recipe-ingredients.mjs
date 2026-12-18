@@ -1,3 +1,4 @@
+import {ingredientCookingFactor} from '../../web/recipe-directory.js';
 import {loadStockBuckets,takeStock,addPlannedStock} from './stock-reservations.mjs';
 import {loadPreparationStockIdentity,sumPreparationStock} from './preparation-stock-identity.mjs';
 import {purchaseProductRequirements} from './shopping-products.mjs';
@@ -52,9 +53,8 @@ export function recipeWeight(graph,recipeId,path=[]) {
     if(grams==null && !line.recipeId && line.unitId==='pinch')continue;
     if(grams==null || !Number.isFinite(grams))return null;
     // Components are already prepared; never reapply a rice/pasta cooking factor.
-    const factor=line.recipeId||['served_raw','already_cooked'].includes(line.cookingState)?1:
-      line.cookingState==='cooked_from_raw'?(line.foodCookingFactor??line.cookingFactor??1):
-      (line.cookingFactor??(recipe.separateStarch?recipe.cookingFactors[line.servingPart]:1)??1);
+    const factor=ingredientCookingFactor(recipe,line);
+    if(factor===null)return null;
     total+=grams*factor;
   }
   return total>0?total:null;

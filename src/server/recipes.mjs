@@ -102,7 +102,7 @@ export function validateRecipeInput(input) {
     if(!['legacy','served_raw','cooked_from_raw','already_cooked'].includes(cookingState) || (line.recipeId && cookingState!=='legacy'))return {error:'invalid-cooking-state'};
     const portionRule=validatePortionRule(line.portionRule);
     if (!portionRule) return {error:'invalid-portion-rule'};
-    lines.push({ ...(line.portionRule!==undefined?{portionRule}:{}), foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.cookingFactor ?? null, cookingState });
+    lines.push({ ...(line.portionRule!==undefined?{portionRule}:{}), foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.foodId && cookingState==='legacy' ? line.cookingFactor ?? null : null, cookingState });
   }
   for (const [index,line] of lines.entries()) {
     const seen=new Set([index]);

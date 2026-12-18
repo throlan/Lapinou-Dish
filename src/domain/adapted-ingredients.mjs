@@ -1,3 +1,4 @@
+import {resolveIngredientCookingFactor} from '../../web/recipe-directory.js';
 import { resolvePortionRule, roundPortionQuantity } from './portion-quantity.mjs';
 
 // Each input line supplies mass and energy per unit in the state weighed for
@@ -19,7 +20,11 @@ export function adaptIngredients(lines, { servings, maximumCookedG, targetKcal, 
       return null;
     }
     const cookedWithoutConversion = ['served_raw', 'already_cooked'].includes(line.cookingState);
-    const cookingFactor = cookedWithoutConversion ? 1 : line.ingredientCookingFactor ?? line.foodCookingFactor ?? 1;
+    const cookingFactor = resolveIngredientCookingFactor({...line,cookingFactor:line.ingredientCookingFactor},line.legacyCookingFactor);
+    if(cookingFactor===null){
+      warnings.push({code:'missing-cooking-factor',lineId:line.id});
+      return null;
+    }
     if (!cookedWithoutConversion && line.ingredientCookingFactor != null && line.foodCookingFactor != null &&
         line.ingredientCookingFactor !== line.foodCookingFactor) {
       warnings.push({ code: 'cooking-factor-conflict', lineId: line.id });
