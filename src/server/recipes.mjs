@@ -102,8 +102,10 @@ export function validateRecipeInput(input) {
     if(!['legacy','served_raw','cooked_from_raw','already_cooked'].includes(cookingState) || (line.recipeId && cookingState!=='legacy'))return {error:'invalid-cooking-state'};
     const portionRule=validatePortionRule(line.portionRule);
     if (!portionRule) return {error:'invalid-portion-rule'};
-    lines.push({ ...(line.portionRule!==undefined?{portionRule}:{}), foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.cookingFactor ?? null, cookingState });
+    lines.push({ ...(line.portionRule!==undefined?{portionRule}:{}), foodId: line.foodId || null, recipeId:line.recipeId || null, quantity: line.quantity, unitId: line.unitId, componentId: null, variantId: null, servingPart: serving.data.separateStarch ? line.servingPart ?? 'main' : 'main', cookingFactor: line.foodId && cookingState==='legacy' ? line.cookingFactor ?? null : null, cookingState });
   }
+  // Group yields are only a backward-compatibility fallback for historical lines.
+  if(lines.every(line=>line.recipeId || line.cookingState!=='legacy'))serving.data.cookingFactors={};
   for (const [index,line] of lines.entries()) {
     const seen=new Set([index]);
     let current=line;
@@ -188,8 +190,8 @@ export async function updateRecipeSettings(pool, id, data) {
       await client.query('UPDATE recipes SET name=$3 WHERE id=$1 AND household_id=$2',[id,data.householdId,data.name]);
       const parts=await client.query('SELECT serving_part FROM recipes WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part_active',[id,data.householdId]);
       const keys=new Set(parts.rows.map(row=>row.serving_part));
-      const labels={main:keys.has('vegetables')?'Viande / protéines':keys.has('starch')?'Viande et légumes':'Préparation entière',vegetables:'Légumes',starch:'Féculents'};
-      for(const [part,label] of Object.entries(labels))await client.query('UPDATE recipes SET name=$3 WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part=$4 AND serving_part_active',[id,data.householdId,`${data.name} — ${label}`,part]);
+      const labels={main:keys.has('vegetables')?'Viande / prot�ines':keys.has('starch')?'Viande et l�gumes':'Pr�paration enti�re',vegetables:'L�gumes',starch:'F�culents'};
+      for(const [part,label] of Object.entries(labels))await client.query('UPDATE recipes SET name=$3 WHERE parent_recipe_id=$1 AND household_id=$2 AND serving_part=$4 AND serving_part_active',[id,data.householdId,`${data.name} - ${label}`,part]);
     }
     const recipe = await readRecipe(client, id);
     await client.query('COMMIT');
@@ -230,13 +232,13 @@ async function insertRecipe(client, id, data) {
     await client.query(
       `INSERT INTO recipes (id, household_id, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type, meal_moments,separate_starch,cooking_factors,output_units,minimum_production_amount,minimum_production_unit_id,cooking_details,instruction_steps,review_validated,rating_enabled)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12,$13::jsonb,$14::jsonb,$15,$16,$17::jsonb,$18::jsonb,$19,$20)`,
-      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.cookingFactors ?? {main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,JSON.stringify(data.cooking??{}),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??false,data.ratingEnabled??true],
+      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,JSON.stringify(data.cooking??{}),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??false,data.ratingEnabled??true],
     );
     for (const [index, line] of data.lines.entries()) {
       await client.query(
         `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state,portion_rule)
          VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10,$11::jsonb)`,
-        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
+        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.foodId&&(line.cookingState??'legacy')==='legacy'?line.cookingFactor??null:null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
       );
     }
     await saveChoiceGroups(client,id,data);
@@ -378,7 +380,7 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
       `UPDATE recipes SET name = $3, description = $4, yield_amount = $5,
               yield_unit_id = $6, instructions = $7, source_url = $8, recipe_type = $9, production_type = $10, meal_moments = $11,separate_starch=$12,serving_weights=CASE WHEN $12 THEN serving_weights ELSE '{}'::jsonb END,cooking_factors=$13::jsonb,output_units=$14::jsonb,minimum_production_amount=$15,minimum_production_unit_id=$16,cooking_details=COALESCE($17::jsonb,cooking_details),instruction_steps=$18::jsonb,review_validated=COALESCE($19,review_validated),rating_enabled=COALESCE($20,rating_enabled), version = version + 1, updated_at = now()
         WHERE id = $1 AND household_id = $2 AND parent_recipe_id IS NULL RETURNING id`,
-      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.cookingFactors ?? {main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,data.cooking===undefined?null:JSON.stringify(data.cooking),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??null,data.ratingEnabled??null],
+      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,data.cooking===undefined?null:JSON.stringify(data.cooking),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??null,data.ratingEnabled??null],
     );
     if (!updated.rowCount) {
       await client.query('ROLLBACK');
@@ -389,7 +391,7 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
       await client.query(
         `INSERT INTO recipe_lines (id, recipe_id, food_id, quantity, unit_id, sort_order,serving_part,cooking_factor,ingredient_recipe_id,cooking_state,portion_rule)
          VALUES ($1, $2, $3, $4, $5, $6,$7,$8,$9,$10,$11::jsonb)`,
-        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.cookingFactor ?? null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
+        [randomUUID(), id, line.foodId, line.quantity, line.unitId, index,line.servingPart ?? 'main',line.foodId&&(line.cookingState??'legacy')==='legacy'?line.cookingFactor??null:null,line.recipeId??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})],
       );
     }
     await saveChoiceGroups(client,id,data);
@@ -554,3 +556,4 @@ async function syncRecipeParents(client,id,householdId,path=[]) {
     await syncRecipeParents(client,parent.id,householdId,[...path,id]);
   }
 }
+

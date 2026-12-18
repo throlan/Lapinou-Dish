@@ -210,7 +210,8 @@ async function ingredientInputs(client,source,graph) {
       ingredientKind:rule.ingredientKind??inferredKind,primaryProtein:rule.primaryProtein??['meat','fish','tofu','eggs'].includes(kind),
       ingredient:{...rule,referenceId:rule.referenceIndex},
       cookingState:line.recipeId?'already_cooked':line.cookingState,
-      ingredientCookingFactor:line.cookingFactor,foodCookingFactor:line.foodCookingFactor??source.cookingFactors?.[line.servingPart]});
+      ingredientCookingFactor:line.cookingFactor,foodCookingFactor:line.foodCookingFactor,
+      legacyCookingFactor:source.cookingFactors?.[line.servingPart]});
   }
   return result;
 }
@@ -224,7 +225,7 @@ async function compositionRecipe(client,householdId,source,preparation,part) {
   const existing=await client.query(`SELECT id FROM recipes WHERE household_id=$1 AND choice_instance
     AND NOT recipe_archived AND choice_origin->>'key'=$2`,[householdId,key]);
   if (existing.rowCount) return existing.rows[0];
-  const checked=validateRecipeInput({...source,householdId,name:(source.name+' — '+({starch:'féculents adaptés',vegetables:'légumes adaptés'}[part]??'portions adaptées')).slice(0,200),
+  const checked=validateRecipeInput({...source,householdId,name:(source.name+' - '+({starch:'f�culents adapt�s',vegetables:'l�gumes adapt�s'}[part]??'portions adapt�es')).slice(0,200),
     servingMode:'original',separateStarch:false,yield:{unitId:'g',amount:preparation.cookedG},
     outputUnits:{},minimumProductionAmount:0,minimumProductionUnitId:'g',choiceGroups:[],lines});
   if (checked.error) return checked;
@@ -235,3 +236,4 @@ async function compositionRecipe(client,householdId,source,preparation,part) {
     [snapshot.id,JSON.stringify(origin)]);
   return snapshot;
 }
+

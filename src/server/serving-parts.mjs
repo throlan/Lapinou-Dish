@@ -1,3 +1,4 @@
+import {ingredientCookingFactor} from '../../web/recipe-directory.js';
 import {loadRecipeGraph,recipeFraction,recipeWeight} from './recipe-ingredients.mjs';
 import { randomUUID } from 'node:crypto';
 import { toGrams } from '../domain/foods.ts';
@@ -36,9 +37,8 @@ export async function syncServingParts(client, id, data) {
     const grams = line.recipeId ? recipeWeight(graph,line.recipeId)*recipeFraction(graph,line.recipeId,line.quantity,line.unitId) : food ? toGrams(line.quantity,line.unitId,food) : null;
     if (grams == null && !line.recipeId && line.unitId==='pinch') continue;
     if (grams == null || !(grams>0)) throw new Error('serving-weight-conversion-required');
-    const factor=line.recipeId||['served_raw','already_cooked'].includes(line.cookingState)?1:
-      line.cookingState==='cooked_from_raw'?(food?.cookingFactor??line.cookingFactor??1):
-      (food?.cookingFactor??line.cookingFactor??data.cookingFactors[line.servingPart]);
+    const factor=ingredientCookingFactor(data,{...line,foodCookingFactor:food?.cookingFactor});
+    if(factor===null)throw new Error('cooking-factor-required');
     data.servingWeights[line.servingPart] = (data.servingWeights[line.servingPart] ?? 0) + grams * factor;
   }
   if (Object.values(data.servingWeights).some(weight => !(weight > 0) || weight > 100000)) throw new Error('invalid-serving-weight');
@@ -50,16 +50,16 @@ export async function syncServingParts(client, id, data) {
   for (const [part, weight] of Object.entries(data.servingWeights)) {
     const childId = old.rows.find(row => row.serving_part === part)?.id ?? randomUUID();
     childParts.push({id:childId,part,weight});
-    const label = part === 'main' ? (Object.hasOwn(data.servingWeights,'vegetables') ? 'Viande / protéines' : Object.hasOwn(data.servingWeights,'starch') ? 'Viande et légumes' : 'Préparation entière') : part === 'vegetables' ? 'Légumes' : 'Féculents';
+    const label = part === 'main' ? (Object.hasOwn(data.servingWeights,'vegetables') ? 'Viande / prot�ines' : Object.hasOwn(data.servingWeights,'starch') ? 'Viande et l�gumes' : 'Pr�paration enti�re') : part === 'vegetables' ? 'L�gumes' : 'F�culents';
     await client.query(
       `INSERT INTO recipes(id,household_id,name,description,yield_amount,yield_unit_id,recipe_type,production_type,meal_moments,parent_recipe_id,serving_part)
        VALUES($1,$2,$3,$4,$5,'g',$6,$7,$8,$9,$10)
        ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,description=EXCLUDED.description,yield_amount=EXCLUDED.yield_amount,
          recipe_type=EXCLUDED.recipe_type,production_type=EXCLUDED.production_type,meal_moments=EXCLUDED.meal_moments,version=recipes.version+1,updated_at=now()`,
-      [childId,data.householdId,`${data.name} — ${label}`,data.description,weight,part === 'main' ? data.recipeType : 'accompaniment',data.productionType,data.mealMoments,id,part]);
+      [childId,data.householdId,`${data.name} - ${label}`,data.description,weight,part === 'main' ? data.recipeType : 'accompaniment',data.productionType,data.mealMoments,id,part]);
     await client.query('DELETE FROM recipe_lines WHERE recipe_id=$1', [childId]);
     for (const [index, line] of data.lines.filter(line => line.servingPart === part).entries()) {
-      await client.query('INSERT INTO recipe_lines(id,recipe_id,food_id,quantity,unit_id,sort_order,ingredient_recipe_id,cooking_factor,cooking_state,portion_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)', [randomUUID(),childId,line.foodId,line.quantity,line.unitId,index,line.recipeId??null,line.cookingState==='legacy'?null:line.cookingFactor??null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})]);
+      await client.query('INSERT INTO recipe_lines(id,recipe_id,food_id,quantity,unit_id,sort_order,ingredient_recipe_id,cooking_factor,cooking_state,portion_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)', [randomUUID(),childId,line.foodId,line.quantity,line.unitId,index,line.recipeId??null,null,line.cookingState??'legacy',JSON.stringify(line.portionRule??{})]);
     }
   }
   const added = childParts.filter(part => !old.rows.some(row=>row.serving_part === part.part));
@@ -152,3 +152,4 @@ async function splitExistingWholePreparation(client, oldMain, parts, householdId
     for (const part of extraParts) await client.query('INSERT INTO stock_lots(id,household_id,recipe_id,produced_on,quantity,storage,note,parent_lot_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),householdId,part.id,lot.produced_on,fraction*part.weight,lot.storage,lot.note,parentId]);
   }
 }
+

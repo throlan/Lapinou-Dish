@@ -46,10 +46,12 @@ test('the same food stays raw in one recipe and uses its catalogue yield only wh
     await pool.query('INSERT INTO households(id,name) VALUES($1,$2)',[household,'Test']);
     await pool.query("INSERT INTO foods(id,canonical_name,source,cooking_factor) VALUES($1,'Courgette, crue','manual',0.7)",[food]);
     const make=async(name,cookingState)=>createRecipe(pool,validateRecipeInput({householdId:household,name,recipeType:'dish',yield:{amount:1,unitId:'portion'},servingMode:'whole',separateStarch:true,cookingFactors:{main:1},lines:[{foodId:food,quantity:100,unitId:'g',servingPart:'main',cookingState}]}).data);
-    const raw=await make('Salade', 'served_raw'),cooked=await make('Poêlée','cooked_from_raw'),ready=await make('Déjà cuit','already_cooked');
+    const raw=await make('Salade', 'served_raw'),cooked=await make('Po�l�e','cooked_from_raw'),ready=await make('D�j� cuit','already_cooked');
     assert.equal(validateRecipeInput({householdId:household,name:'Erreur',yield:{amount:1,unitId:'portion'},lines:[{foodId:food,quantity:100,unitId:'g',cookingState:'guess'}]}).error,'invalid-cooking-state');
     assert.equal(raw.lines[0].cookingState,'served_raw');
     assert.equal(cooked.lines[0].cookingState,'cooked_from_raw');
+    const obsolete=validateRecipeInput({householdId:household,name:'Ancien coefficient',yield:{amount:1,unitId:'portion'},lines:[{foodId:food,quantity:100,unitId:'g',cookingState:'cooked_from_raw',cookingFactor:.9}]});
+    assert.equal(obsolete.data.lines[0].cookingFactor,null);
     assert.deepEqual([raw,cooked,ready].map(recipe=>recipe.servingParts[0].yield.amount),[100,70,100]);
     assert.equal((await updateFood(pool,food,validateFoodInput({cookingFactor:null}).data)).error,'cooking-factor-in-use');
     const graph=await loadRecipeGraph(pool,household);
@@ -66,3 +68,4 @@ test('the same food stays raw in one recipe and uses its catalogue yield only wh
     assert.equal(rawWithoutFactor.lines[0].cookingState,'served_raw');
   }finally{await db.close();}
 });
+

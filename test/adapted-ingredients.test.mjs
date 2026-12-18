@@ -40,7 +40,7 @@ test('quinoa bowl preserves the cooked chicken reference within the four fictiti
 
 test('salmon, eggs and skyr keep independent recipe quantities and whole eggs',()=>{
   const lines=[
-    line('œufs','egg','piece',50,70,{behavior:'fixed-per-person',target:2}),
+    line('oufs','egg','piece',50,70,{behavior:'fixed-per-person',target:2}),
     line('saumon','fish','g',1,1.75,{behavior:'fixed-per-person',target:75,roundingStep:5}),
     line('skyr','culturedDairy','g',1,.6,{behavior:'fixed-per-person',target:100}),
     line('riz','starch','g',1,3.5,{behavior:'adjust-calories'},{foodCookingFactor:3}),
@@ -87,4 +87,14 @@ test('a fixed quantity is flagged when its rounding step would change the reques
   const result=adaptIngredients([salmon],{servings:1,maximumCookedG:300,targetKcal:200});
   assert.equal(result.lines,null);
   assert.deepEqual(result.warnings,[{code:'rounding-step-outside-bounds',lineId:'saumon'}]);
+});
+
+test('explicit cooking state ignores obsolete recipe factors and retains raw weight',()=>{
+  const base={id:'x',unitId:'g',gramsPerUnit:1,kcalPerUnit:1,originalQuantity:100,ingredient:{behavior:'fixed-per-preparation',target:100},foodCookingFactor:.75,ingredientCookingFactor:1};
+  const options={servings:1,maximumCookedG:1000,targetKcal:100};
+  assert.equal(adaptIngredients([{...base,cookingState:'cooked_from_raw'}],options).cookedG,75);
+  assert.equal(adaptIngredients([{...base,cookingState:'served_raw'}],options).cookedG,100);
+  assert.equal(adaptIngredients([{...base,cookingState:'already_cooked'}],options).cookedG,100);
+  const missing=adaptIngredients([{...base,cookingState:'cooked_from_raw',foodCookingFactor:null}],options);
+  assert.ok(missing.warnings.some(w=>w.code==='missing-cooking-factor'));
 });
