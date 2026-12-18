@@ -56,3 +56,13 @@ la masse et les valeurs nutritionnelles. Les textes de préparation ne détermin
 jamais le partitionnement et ne sont pas modifiés. Les autres voies de calcul,
 les rendements non exprimés en portions et les états de cuisson historiques
 restent à harmoniser avant un recalcul des menus futurs.
+
+### Proportions des trois services
+Le calcul réserve les quantités fixes et les minima explicitement renseignés,
+puis répartit ensemble les deux accompagnements selon les proportions de poids
+servi définies dans les réglages du foyer. Il conserve les proportions de
+recette entre ingrédients ajustables du même service. Les plafonds du profil,
+les arrondis et les dépendances restent prioritaires ; un écart de proportion
+est signalé lorsque les contraintes sont incompatibles. Les plafonds spécifiques
+par créneau seront traités séparément ; aucune valeur nutritionnelle personnelle
+n'est introduite par défaut dans ce changement.

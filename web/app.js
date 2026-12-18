@@ -5605,6 +5605,9 @@ function displayPortionWarnings(warnings=[],output=$('#calendar-portion-message'
     }else if(warning.code==='energy-target-exceeded'&&warning.personId){
       const name=state.people.find(person=>person.id===warning.personId)?.displayName??'Convive';
       messages.add(`${name} · ${warning.recipeName} · quantités fixes au-delà de la cible (${format(warning.kcal)} kcal)`);
+    }else if(warning.code==='plate-ratio-limited'){
+      const name=state.people.find(person=>person.id===warning.personId)?.displayName??'Convive';
+      messages.add(`${name} · ${warning.recipeName} · proportions limitées par les plafonds, quantités fixes ou arrondis.`);
     }else if(warning.code==='cooking-factor-conflict'){
       messages.add(`${warning.recipeName} · Le coefficient de la recette a été conservé malgré un écart avec la fiche aliment.`);
     }else if(warning.code==='profile-protected-or-target-missing'){

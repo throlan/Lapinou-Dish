@@ -63,3 +63,31 @@ test('unknown conversion is not silently treated as a gram or zero energy',()=>{
   assert.equal(partition([line(0,'egg','main',2,1,1,{unitId:'g'})],profiles,2).error,'incompatible-portion-rules');
   assert.equal(partition([line(0,'meat','main',100,1,1,{cookingState:'cooked_from_raw'})],profiles,2).error,'incompatible-portion-rules');
 });
+
+test('three-service partition reserves both sides according to configured served-weight proportions',()=>{
+  const ratioProfiles=profiles.map(profile=>({...profile,targetKcal:900}));
+  const results=partition(bowl,ratioProfiles,2,{main:.25,starch:.25,vegetables:.5});
+  assert.equal(results.error,undefined,JSON.stringify(results));
+  for(const id of ['a','b']){
+    const main=serving(results,id,undefined),rice=serving(results,id,'starch'),veg=serving(results,id,'vegetables');
+    assert.deepEqual(main.lines.map(l=>[l.quantity,l.unitId]),[[100,'g'],[2,'piece']]);
+    // The carbohydrate side no longer consumes the entire remaining plate.
+    assert.ok(veg.cookedG>=rice.cookedG,JSON.stringify({id,rice,veg}));
+    assert.ok(main.cookedG+rice.cookedG+veg.cookedG<=profiles.find(p=>p.id===id).maximumCookedG);
+  }
+  const other=partition(bowl,ratioProfiles,2,{main:.25,starch:.5,vegetables:.25});
+  assert.equal(other.error,undefined);
+  assert.ok(serving(other,'b','starch').cookedG>=serving(results,'b','starch').cookedG);
+});
+test('side ingredients keep their recipe proportions when scaling at a shared rate',()=>{
+  const meal=[line(0,'meat','main',100,1,1,{ingredient:{roundingStep:10}}),
+    line(1,'starch','starch',60,1,1,{ingredient:{behavior:'adjust-calories',roundingStep:1}}),
+    line(2,'vegetable','vegetables',100,1,1,{ingredient:{behavior:'adjust-weight',roundingStep:1}}),
+    line(3,'vegetable','vegetables',50,1,1,{ingredient:{behavior:'adjust-weight',roundingStep:1}})];
+  const p={id:'a',maximumCookedG:350,targetKcal:350,servingCaps:{proteinMass:150,starch:150,vegetables:250}};
+  const result=partition(meal,[p],1,{starch:.25,vegetables:.5});
+  assert.equal(result.error,undefined);
+  const vegetables=serving(result,'a','vegetables');
+  assert.ok(vegetables.lines.length===2);
+  assert.ok(Math.abs(vegetables.lines[0].quantity-2*vegetables.lines[1].quantity)<=2);
+});

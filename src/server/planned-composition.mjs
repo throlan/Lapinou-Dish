@@ -2,10 +2,10 @@ import {createHash} from 'node:crypto';
 import {adaptIngredients, distributeMixedPreparation} from '../domain/adapted-ingredients.mjs';
 import {partitionIndividualServices} from '../domain/individual-partition.mjs';
 import {toGrams} from '../domain/foods.ts';
-import {effectiveServingCaps} from '../../web/meal-config.js';
+import {effectiveServingCaps, DEFAULT_PLATE_RATIOS, validPlateRatios} from '../../web/meal-config.js';
 import {nestedPool} from './accounts.mjs';
 import {isAdultOn} from './daily-rebalance.mjs';
-import {readMealSettings} from './meal-settings.mjs';
+import {readMealSettings, readPlateSettings} from './meal-settings.mjs';
 import {ingredientKind, partitionIngredientClassification} from './serving-limits.mjs';
 import {supportsIndividualServices} from '../../web/individual-services.js';
 import {readServingCaps} from './serving-cap-settings.mjs';
@@ -71,7 +71,9 @@ export async function adaptPlannedItems(client, data) {
     const graph = await loadRecipeGraph(client,data.householdId);
     const lines = await ingredientInputs(client,source,graph,individual);
     const originalServings = source.yield.unitId==='portion'?source.yield.amount:profiles.length;
-    const result = individual ? partitionIndividualServices(lines,profiles,originalServings) : sides.length
+    const plateSettings=individual&&sides.includes('vegetables')?await readPlateSettings(client,data.householdId):null;
+    const plateRatios=validPlateRatios(plateSettings?.ratios)?plateSettings.ratios:DEFAULT_PLATE_RATIOS;
+    const result = individual ? partitionIndividualServices(lines,profiles,originalServings,sides.includes('vegetables')?plateRatios.three:null) : sides.length
       ? planSeparateServices(source,lines,profiles,originalServings,sides)
       : planCommonService(source,lines,profiles,originalServings);
     if (result.error) return {...result,recipeName:source.name};

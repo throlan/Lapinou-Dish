@@ -8,7 +8,7 @@ const fail=(code,lineId,personId)=>({error:'incompatible-portion-rules',warnings
 
 // Independent service portions: never distribute a heterogeneous plate by mass.
 // Nutrients use preparation units; the cooked factor only determines served mass.
-export function partitionIndividualServices(inputs,profiles,originalServings) {
+export function partitionIndividualServices(inputs,profiles,originalServings,plateShares=null) {
   if (!(originalServings>0)||!profiles.length) return fail('invalid-original-servings');
   const rows=[];
   for(const input of inputs){
@@ -100,26 +100,77 @@ export function partitionIndividualServices(inputs,profiles,originalServings) {
   for(const profile of profiles){
     const q=new Map(base);
     if(!fits(totals(q),profile))return fail('preparation-exceeds-profile-cap',undefined,profile.id);
-    // Reserve all explicit minima and all fixed/common ingredients first.
-    // Increase sides only within both remaining profile capacity and configured
-    // energy budget, with dependent ingredients included in each trial.
-    for(const behavior of ['adjust-calories','adjust-weight']){
-      for(const row of rows.filter(row=>row.rule.behavior===behavior&&!row.primaryProtein)){
-        const initial=q.get(row.id),t=totals(q);
-        const limit=Math.max(profile.targetKcal,t.kcal);
-        let low=initial,high=Math.min(row.bounds.maximum,initial+Math.max(0,profile.maximumCookedG-t.weight)/row.cooked);
-        const tryAt=maximum=>{
-          q.set(row.id,roundPortionQuantity({...row.bounds,target:maximum,maximum}).quantity??initial);
-          return sync(q)&&fits(totals(q),profile)&&totals(q).kcal<=limit+EPS;
-        };
-        if(!tryAt(high)){
-          for(let i=0;i<48&&high-low>1e-10;i++){
-            const mid=(low+high)/2;
-            if(tryAt(mid))low=mid;else high=mid;
+    // In a three-service recipe the two independently served sides share the remaining
+    // capacity by the household's configured served-weight proportions, not by a
+    // sequential calorie fill. Fixed amounts and all explicit minima remain reserved.
+    let ratioLimited=false;
+    const sideParts=['starch','vegetables'];
+    const proportioned=sideParts.every(part=>plateShares?.[part]>0&&rows.some(row=>row.part===part));
+    if(proportioned){
+      const denominator=plateShares.starch+plateShares.vegetables;
+      const shares=Object.fromEntries(sideParts.map(part=>[part,plateShares[part]/denominator]));
+      const initial=new Map(q);
+      const partWeight=(quantities,part)=>rows.filter(row=>row.part===part).reduce((sum,row)=>sum+row.cooked*quantities.get(row.id),0);
+      const mutable=Object.fromEntries(sideParts.map(part=>[part,rows.filter(row=>row.part===part&&adjustable(row.rule)&&!row.primaryProtein)]));
+      const initialWeight=Object.fromEntries(sideParts.map(part=>[part,partWeight(initial,part)]));
+      const energyLimit=Math.max(profile.targetKcal,totals(initial).kcal);
+      let high=Math.max(0,profile.maximumCookedG-(totals(initial).weight-initialWeight.starch-initialWeight.vegetables));
+      for(const part of sideParts){
+        const maximum=mutable[part].reduce((sum,row)=>sum+(row.bounds.maximum-initial.get(row.id))*row.cooked,initialWeight[part]);
+        high=Math.min(high,maximum/shares[part]);
+      }
+      const tryAt=scale=>{
+        for(const [id,quantity] of initial)q.set(id,quantity);
+        for(const part of sideParts){
+          const extra=Math.max(0,scale*shares[part]-initialWeight[part]);
+          const candidates=mutable[part];
+          // Preserve the recipe's relative ingredient weights inside each side.
+          const weights=candidates.map(row=>Math.max(0,row.originalQuantity??0)*row.cooked);
+          const sum=weights.reduce((a,b)=>a+b,0);
+          for(const [index,row] of candidates.entries()){
+            const share=sum>0?weights[index]/sum:1/candidates.length;
+            const maximum=Math.min(row.bounds.maximum,initial.get(row.id)+extra*share/row.cooked);
+            const quantity=roundPortionQuantity({...row.bounds,target:maximum,maximum}).quantity;
+            if(quantity===null)return false;
+            q.set(row.id,quantity);
           }
-          tryAt(low);
+        }
+        return sync(q)&&fits(totals(q),profile)&&totals(q).kcal<=energyLimit+EPS;
+      };
+      let low=0;
+      if(!tryAt(high)){
+        for(let i=0;i<48&&high-low>1e-10;i++){
+          const mid=(low+high)/2;
+          if(tryAt(mid))low=mid;else high=mid;
+        }
+        if(!tryAt(low))return fail('incompatible-portion-rules',undefined,profile.id);
+      }
+      const starch=partWeight(q,'starch'),veg=partWeight(q,'vegetables');
+      const tolerance=1+sideParts.reduce((sum,part)=>sum+mutable[part].reduce((n,row)=>n+Math.min(row.step*row.cooked,profile.maximumCookedG),0),0);
+      ratioLimited=Math.abs(veg-starch*shares.vegetables/shares.starch)>tolerance;
+    }else{
+      // Reserve all explicit minima and all fixed/common ingredients first.
+      // Increase sides only within both remaining profile capacity and configured
+      // energy budget, with dependent ingredients included in each trial.
+      for(const behavior of ['adjust-calories','adjust-weight']){
+        for(const row of rows.filter(row=>row.rule.behavior===behavior&&!row.primaryProtein)){
+          const initial=q.get(row.id),t=totals(q);
+          const limit=Math.max(profile.targetKcal,t.kcal);
+          let low=initial,high=Math.min(row.bounds.maximum,initial+Math.max(0,profile.maximumCookedG-t.weight)/row.cooked);
+          const tryAt=maximum=>{
+            q.set(row.id,roundPortionQuantity({...row.bounds,target:maximum,maximum}).quantity??initial);
+            return sync(q)&&fits(totals(q),profile)&&totals(q).kcal<=limit+EPS;
+          };
+          if(!tryAt(high)){
+            for(let i=0;i<48&&high-low>1e-10;i++){
+              const mid=(low+high)/2;
+              if(tryAt(mid))low=mid;else high=mid;
+            }
+            tryAt(low);
+          }
         }
       }
+  
     }
     const total=totals(q);
     if(!fits(total,profile))return fail('preparation-exceeds-profile-cap',undefined,profile.id);
@@ -133,6 +184,7 @@ export function partitionIndividualServices(inputs,profiles,originalServings) {
       preparations.push({part:part==='main'?undefined:part,preparation:{lines,cookedG,kcal,warnings:[]},
         amounts:[{personId:profile.id,quantity:cookedG}]});
     }
+    if(ratioLimited)preparations.at(-1).preparation.warnings.push({code:'plate-ratio-limited',personId:profile.id});
     if(total.kcal>profile.targetKcal+1)preparations.at(-1).preparation.warnings.push({
       code:'energy-target-exceeded',personId:profile.id,kcal:total.kcal-profile.targetKcal});
   }
