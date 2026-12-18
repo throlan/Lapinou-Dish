@@ -2674,7 +2674,7 @@ async function showRecipeCard(recipeId,recipeName=null){
 }
 let cookingRecipeId=null,cookingRequest=null,cookingPartInputs=[],cookingState=null;
 let stopCookingInstagram=()=>{};
-function currentCookingRecipe(){const recipe=state.recipes.find(item=>item.id===cookingRecipeId);return recipe&&cookingState?.mode==='menus'?adaptedCookingRecipe(recipe,cookingState.planned):recipe;}
+function currentCookingRecipe(){const recipe=state.recipes.find(item=>item.id===cookingRecipeId);return recipe&&cookingState?.mode==='menus'&&cookingState.planned?.adapted?adaptedCookingRecipe(recipe,cookingState.planned):recipe;}
 function renderCookingIngredients(){
   const recipe=currentCookingRecipe(),form=$('#cook-form');if(!recipe)return;
   const free=cookingState?.mode==='free';
@@ -2783,10 +2783,10 @@ function configureCookingMode(){
         section.append(list);plan.append(section);
       }
     }
-    form.elements.reservePeriod.disabled=true;
-    for(const name of ['plannedStart','plannedEnd'])form.elements[name].readOnly=true;
+    if(form.elements.reservePeriod)form.elements.reservePeriod.disabled=true;
+    for(const name of ['plannedStart','plannedEnd'])if(form.elements[name])form.elements[name].readOnly=true;
   }else{
-    form.elements.reservePeriod.disabled=false;for(const name of ['plannedStart','plannedEnd'])form.elements[name].readOnly=false;
+    if(form.elements.reservePeriod)form.elements.reservePeriod.disabled=false;for(const name of ['plannedStart','plannedEnd'])if(form.elements[name])form.elements[name].readOnly=false;
   }
   if(planned?.extraProduction){const extra=planned.extraProduction;plan.textContent='Préparation hors menus prévue le '+displayDate(extra.plannedOn)+' : '+formatQty(extra.quantity)+' '+recipe.yield.unitId+'. L’enregistrement confirmera cette préparation et ajoutera le lot une seule fois au stock. La quantité reste celle du planning.';}
   renderCookingIngredients();
@@ -2850,7 +2850,7 @@ function openCookingSheet(recipeId,quantity,productionDate,planned,initialMode='
   cookingRecipeId=recipeId;cookingRequest=null;cookingPartInputs=[];
   const form=$('#cook-form');form.reset();$('#cook-mode').value=initialMode;
   $('#cook-mode').options[0].disabled=Boolean(planned?.unavailable);
-  cookingState={mode:'menus',planned,menuQuantity:String(planned?.adapted?suggestedProductionQuantity(planned,adaptedCookingRecipe(recipe,planned)):quantity??0),menuParts:suggestedServingQuantities(planned,adaptedCookingRecipe(recipe,planned)),freeQuantity:String(planned?.extraProduction?.quantity??recipe.yield.amount)};
+  cookingState={mode:'menus',planned,menuQuantity:String(planned?.adapted?suggestedProductionQuantity(planned,adaptedCookingRecipe(recipe,planned)):quantity??0),menuParts:suggestedServingQuantities(planned,planned?.adapted?adaptedCookingRecipe(recipe,planned):recipe),freeQuantity:String(planned?.extraProduction?.quantity??recipe.yield.amount)};
   $('#save-cook').disabled=false;
   form.elements.producedOn.value=productionDate||localDateValue();
   $('#cook-title').textContent=recipe.name;$('#cook-description').textContent=recipe.description??'';
