@@ -27,7 +27,9 @@ function proposal(recipe,mode) {
       }
       if(mode==='separate'&&servingPart==='vegetables')servingPart='main';
     }
-    const cookingFactor=line.cookingFactor??(line.foodCookingFactor==null?ingredientCookingFactor(recipe,line):null);
+    const cookingFactor=line.foodId&&(line.cookingState??'legacy')==='legacy'
+      ? line.cookingFactor??(line.foodCookingFactor==null?ingredientCookingFactor(recipe,line):null)
+      : null;
     return {...line,cookingFactor,servingPart};
   });
   const result=validateRecipeInput({...recipe,yield:yieldSpec,outputUnits,lines,

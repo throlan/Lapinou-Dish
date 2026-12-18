@@ -25,7 +25,7 @@ test('quinoa bowl preserves the cooked chicken reference within the four fictiti
     line('bouillon','stock','ml',1,.05,{target:100}),
     line('coulis','coulis','ml',1,.35,{target:100}),
   ],{servings:4,maximumCookedG:400+500+600+600,targetKcal:611.6+916.2+1035+810});
-  assert.equal(result.lines.find(row=>row.id==='poulet').quantity,800);
+  assert.equal(result.lines.find(row=>row.id==='poulet').quantity,750);
   assert.equal(result.lines.find(row=>row.id==='poulet').cookedG,600);
   assert.ok(result.lines.find(row=>row.id==='quinoa').cookedG>=320);
   assert.ok(result.cookedG<=2100);
@@ -87,4 +87,14 @@ test('a fixed quantity is flagged when its rounding step would change the reques
   const result=adaptIngredients([salmon],{servings:1,maximumCookedG:300,targetKcal:200});
   assert.equal(result.lines,null);
   assert.deepEqual(result.warnings,[{code:'rounding-step-outside-bounds',lineId:'saumon'}]);
+});
+
+test('catalogue yield has precedence over stale recipe values and cooked state requires a catalogue value',()=>{
+  const base=line('food','vegetable','g',1,.5,{target:100},{foodCookingFactor:.8,ingredientCookingFactor:.5,cookingState:'cooked_from_raw'});
+  const opts={servings:1,maximumCookedG:300,targetKcal:200};
+  assert.equal(adaptIngredients([base],opts).lines[0].cookedG,80);
+  const missing=adaptIngredients([{...base,foodCookingFactor:null}],opts);
+  assert.equal(missing.lines,null);
+  assert.ok(missing.warnings.some(w=>w.code==='missing-cooking-factor'));
+  assert.equal(adaptIngredients([{...base,cookingState:'served_raw',foodCookingFactor:null}],opts).lines[0].cookedG,100);
 });

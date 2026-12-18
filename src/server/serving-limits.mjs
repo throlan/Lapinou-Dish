@@ -1,3 +1,4 @@
+import {resolveIngredientCookingFactor} from '../../web/recipe-directory.js';
 import {toGrams} from '../domain/foods.ts';
 
 const types=new Map([
@@ -31,13 +32,13 @@ export function servingIngredientLoad(line,food,factors,part){
   if(!kind)return {};
   if(kind==='eggs'&&line.unitId==='piece')return {eggs:line.quantity};
   const grams=toGrams(line.quantity,line.unitId,food);
-  const factor=line.foodCookingFactor??line.cookingFactor??factors?.[part]??1;
+  const factor=resolveIngredientCookingFactor(line,factors?.[part]);
   if(kind==='eggs'){
     const piece=food.gramsPerUnit.piece;
     return {eggs:grams!=null&&piece>0?grams/piece:null};
   }
   const alreadyCooked=line.cookingState==='already_cooked'||kind!=='tofu'&&line.cookingState==='legacy'&&/\b(cuit|cuite|bouilli|roti|grille|appertise|fume)s?\b/.test(normalize(food.name));
-  if(kind==='starch'||kind==='vegetables')return {[kind]:grams==null?null:grams*(line.cookingState==='served_raw'||alreadyCooked?1:factor)};
+  if(kind==='starch'||kind==='vegetables')return {[kind]:grams==null?null:line.cookingState==='served_raw'||alreadyCooked?grams:factor==null?null:grams*factor};
   return {[kind]:grams==null?null:alreadyCooked?line.foodCookingFactor>0?grams/line.foodCookingFactor:null:grams};
 }
 

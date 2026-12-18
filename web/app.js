@@ -2298,7 +2298,7 @@ function addRecipeLine(initial = null) {
   serving.options[2].disabled = serving.options[2].hidden;
   if(!serving.options[2].hidden) serving.options[0].textContent='Viande / protéines et sauce';
   serving.addEventListener('change',updateServingConfiguration);
-  const cooking = document.createElement('input'); cooking.type='hidden';cooking.name='cookingFactor';cooking.value=String(initial?.cookingFactor??1);
+  const cooking = document.createElement('input'); cooking.type='hidden';cooking.name='cookingFactor';cooking.value=String(initial?.cookingFactor??'');
   const cookingState=document.createElement('select');cookingState.name='cookingState';cookingState.required=true;
   if(!initial?.cookingState)cookingState.add(new Option('Choisir l’état…',''));
   else if(initial.cookingState==='legacy')cookingState.add(new Option('Calcul historique · à vérifier','legacy'));
@@ -5597,7 +5597,9 @@ function displayPortionWarnings(warnings=[],output=$('#calendar-portion-message'
       const name=state.people.find(person=>person.id===warning.personId)?.displayName??'Convive';
       messages.add(`${name} · ${warning.recipeName} · ${format(warning.kcal)} kcal restantes`);
     }else if(warning.code==='cooking-factor-conflict'){
-      messages.add(`${warning.recipeName} · Le coefficient de la recette a été conservé malgré un écart avec la fiche aliment.`);
+      messages.add(`${warning.recipeName} · Le coefficient de la fiche aliment est utilisé ; l’ancienne valeur de la recette est différente.`);
+    }else if(warning.code==='missing-cooking-factor'){
+      messages.add(`${warning.recipeName} · Coefficient de cuisson manquant dans la fiche aliment.`);
     }else if(warning.code==='profile-protected-or-target-missing'){
       messages.add(`${warning.recipeName} · Quantités saisies conservées pour les profils protégés ou sans objectif daté.`);
     }else if(['different-service-attendees','multiple-main-items-or-missing-service'].includes(warning.code)){

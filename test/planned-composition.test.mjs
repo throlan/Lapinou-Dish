@@ -65,14 +65,14 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   const adapted=meal.items[0].recipe;
   assert.equal(adapted.choiceOrigin.adaptedFrom,recipe.id);
   assert.deepEqual(await listPlannedRecipeIds(pool,householdId,'2026-12-12'),[recipe.id]);
-  assert.equal(adapted.lines[0].quantity,200);
+  assert.equal(adapted.lines[0].quantity,190);
   assert.ok(meal.portionWarnings.some(warning=>warning.code==='cooking-factor-conflict'));
   const cooked=await cookingForMeal(pool,householdId,meal.id,adapted.id,'meal');
   const toMake=cooked.preparations[0].toMakeQuantity;
   assert.equal(toMake,adapted.yield.amount);
-  assert.equal(scaledIngredients(cooked.recipe,toMake)[0].scaledQuantity,200);
+  assert.equal(scaledIngredients(cooked.recipe,toMake)[0].scaledQuantity,190);
   const shopping=await listShoppingRequirements(pool,householdId,'2026-12-12','2026-12-12');
-  assert.equal(shopping.find(line=>line.foodId===chicken).neededQuantity,200);
+  assert.equal(shopping.find(line=>line.foodId===chicken).neededQuantity,190);
   await saveIngredientStock(pool,{householdId,foodId:chicken,quantityG:1000,minimumG:0,targetG:0,leadDays:0,version:0});
 
   await pool.query('UPDATE people SET main_dish_cap_g=100 WHERE id=$1',[adult]);
@@ -83,9 +83,9 @@ test('calendar persists adapted ingredients and shares their quantities with coo
 
   const lot=await addStockLot(pool,{householdId,recipeId:adapted.id,producedOn:'2026-12-12',quantity:toMake,storage:'fridge',note:''});
   assert.ok(lot.id,JSON.stringify(lot));
-  assert.equal((await listIngredientStock(pool,householdId))[0].quantityG,800);
+  assert.equal((await listIngredientStock(pool,householdId))[0].quantityG,810);
   assert.equal((await setMealPrepared(pool,householdId,meal.id,true)).error,undefined);
-  assert.equal((await listIngredientStock(pool,householdId))[0].quantityG,800);
+  assert.equal((await listIngredientStock(pool,householdId))[0].quantityG,810);
   const stock=await listStock(pool,householdId);
   assert.equal(stock.find(entry=>entry.recipeId===recipe.id).availableQuantity,1);
   assert.equal(stock.find(entry=>entry.recipeId===adapted.id).availableQuantity,0);
@@ -109,7 +109,7 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   const splitMeal=await savePlannedMeal(pool,null,validatePlannedMeal(splitPayload).data);
   assert.ok(splitMeal.id,JSON.stringify(splitMeal));
   const splitBase=splitMeal.items.find(item=>item.role==='main');
-  assert.equal(splitBase.recipe.lines[0].quantity,400);
+  assert.equal(splitBase.recipe.lines[0].quantity,380);
   const starchByPerson=new Map(splitMeal.items.filter(item=>item.role==='accompaniment')
     .flatMap(item=>item.amounts.map(amount=>[amount.personId,amount.quantity])));
   assert.ok(starchByPerson.get(adult)>=80 && starchByPerson.get(minor)>starchByPerson.get(adult));
