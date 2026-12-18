@@ -7,12 +7,17 @@ const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f
 export async function cookingForMeal(pool,householdId,mealId,recipeId,scope){
  const meal=(await pool.query('SELECT id,meal_date::text AS date FROM planned_meals WHERE id=$1 AND household_id=$2',[mealId,householdId])).rows[0];
  if(!meal)throw accountError('planned-meal-not-found',404);
- const used=await pool.query('SELECT 1 FROM planned_meal_items i JOIN recipes r ON r.id=i.recipe_id WHERE i.meal_id=$1 AND COALESCE(r.parent_recipe_id,r.id)=$2',[mealId,recipeId]);
+ const used=await pool.query(`SELECT r.id,r.parent_recipe_id,r.choice_origin,source.separate_starch AS adapted_split
+ FROM planned_meal_items i JOIN recipes r ON r.id=i.recipe_id
+ LEFT JOIN recipes source ON source.id::text=r.choice_origin->>'adaptedFrom' AND source.household_id=r.household_id
+ WHERE i.meal_id=$1 AND (r.id=$2 OR r.parent_recipe_id=$2 OR (source.id=$2 AND source.separate_starch))`,[mealId,recipeId]);
  if(!used.rows.length)throw accountError('recipe-not-in-meal',404);
- const recipe=await readRecipe(pool,recipeId);if(!recipe)throw accountError('recipe-not-found',404);
+ const adapted=used.rows.find(r=>r.adapted_split&&r.choice_origin?.adaptedFrom);
+ const rootId=adapted?.choice_origin.adaptedFrom??recipeId;
+ const recipe=await readRecipe(pool,rootId);if(!recipe)throw accountError('recipe-not-found',404);
  const period=cookingPeriod(meal.date,scope);
  const requirements=await recipeRequirements(pool,householdId,period.start,period.end,{mealId:scope==='meal'?mealId:null,includeUntracked:true,includeMealIds:true});
- const ids=new Set([recipe.id,...recipe.servingParts.map(p=>p.id)]),preparations=requirements.preparations.filter(p=>ids.has(p.recipeId));
+ const ids=new Set([recipe.id,...recipe.servingParts.map(p=>p.id)]),preparations=requirements.preparations.filter(p=>adapted?p.adaptedFrom===rootId:ids.has(p.recipeId));
  return {recipe,preparations,period,plannedMealId:scope==='meal'?mealId:null,mealCount:new Set(preparations.flatMap(p=>p.mealIds??[])).size,scope};
 }
 

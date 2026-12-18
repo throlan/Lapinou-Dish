@@ -66,3 +66,7 @@ les arrondis et les dépendances restent prioritaires ; un écart de proportion
 est signalé lorsque les contraintes sont incompatibles. Les plafonds spécifiques
 par créneau seront traités séparément ; aucune valeur nutritionnelle personnelle
 n'est introduite par défaut dans ce changement.
+
+### Préparation des compositions adaptées (0.19.6)
+
+Les instantanés par service restent distincts pour les menus, les stocks et les courses. La vue Cuisiner regroupe les instantanés d'une même recette séparée, additionne les ingrédients par service et conserve les unités d'origine. Elle utilise les quantités exactes restantes après couverture par le stock ; elles sont modifiables depuis le calendrier, pas par redimensionnement de la recette de base. Une production groupée crée un lot parent technique et les lots des instantanés dans une seule transaction. Les instructions historiques de la recette sont conservées ; les quantités des menus priment.

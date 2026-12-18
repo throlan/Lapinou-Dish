@@ -12,7 +12,7 @@ import {cookingForMeal} from '../src/server/planning-cooking.mjs';
 import {setMealPrepared} from '../src/server/meal-preparation.mjs';
 import {addStockLot,listShoppingRequirements,listStock} from '../src/server/household-planning.mjs';
 import {saveIngredientStock,listIngredientStock} from '../src/server/ingredient-stock.mjs';
-import {groupPreparations,scaledIngredients,scaledSourceIngredients,suggestedProductionQuantity} from '../web/cooking-sheet.js';
+import {adaptedCookingRecipe,adaptedPersonPortions,groupPreparations,scaledIngredients,scaledSourceIngredients,suggestedProductionQuantity} from '../web/cooking-sheet.js';
 
 test('calendar persists adapted ingredients and shares their quantities with cooking, shopping and stock',async t=>{
   const db=new PGlite(); t.after(()=>db.close());
@@ -194,6 +194,32 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   assert.ok(individualReplan.id,JSON.stringify(individualReplan));
   assert.equal(individualReplan.items.find(item=>item.role==='main').recipeId,individualMain.recipeId);
 
+  // One cooking sheet, exact adapted snapshot quantities, one atomic stock bundle.
+  const cookedIndividual=await cookingForMeal(pool,householdId,individualMeal.id,individualMain.recipeId,'meal');
+  assert.equal(cookedIndividual.recipe.id,individual.id);
+  const groups=groupPreparations(cookedIndividual.preparations);
+  assert.equal(groups.length,1);assert.equal(groups[0].adapted,true);
+  const group=groups[0],view=adaptedCookingRecipe(cookedIndividual.recipe,group);
+  const quantities=group.parts.map(p=>({recipeId:p.recipeId,quantity:p.toMakeQuantity}));
+  const lines=scaledIngredients(view,suggestedProductionQuantity(group,view),quantities);
+  for(const entry of individualRaw){
+    const same=lines.filter(line=>line.foodId===entry.foodId&&line.unitId===entry.unitId);
+    if(same.length)assert.ok(Math.abs(same.reduce((sum,line)=>sum+line.scaledQuantity,0)-entry.quantity)<0.0001);
+  }
+  assert.equal(lines.find(line=>line.foodId===egg).scaledQuantity,4);
+  assert.ok(lines.some(line=>line.foodId===rice));
+  assert.ok(lines.some(line=>line.foodId===vegetable));
+  assert.equal(adaptedPersonPortions(group).size,2);
+  assert.equal((await cookingForMeal(pool,householdId,individualMeal.id,individual.id,'meal')).preparations.length,group.parts.length);
+  const produceAdapted={householdId,recipeId:individual.id,adaptedComposition:true,servingQuantities:quantities,
+    producedOn:individualDate,storage:'fridge',note:'',plannedMealId:individualMeal.id,plannedStart:individualDate,plannedEnd:individualDate,requestId:randomUUID()};
+  assert.equal((await addStockLot(pool,{...produceAdapted,servingQuantities:quantities.map((p,i)=>i===0?{...p,quantity:p.quantity+1}:p)})).error,'invalid-production-parts');
+  const bundle=await addStockLot(pool,produceAdapted);assert.ok(bundle.id,JSON.stringify(bundle));
+  assert.equal((await addStockLot(pool,produceAdapted)).replayed,true);
+  const childLots=(await pool.query('SELECT recipe_id,quantity FROM stock_lots WHERE parent_lot_id=$1',[bundle.id])).rows;
+  assert.equal(childLots.length,quantities.filter(p=>p.quantity>0).length);
+  for(const lot of childLots)assert.equal(Number(lot.quantity),quantities.find(p=>p.recipeId===lot.recipe_id).quantity);
+  assert.ok((await cookingForMeal(pool,householdId,individualMeal.id,individualMain.recipeId,'meal')).preparations.every(p=>p.toMakeQuantity===0));
   const day={householdId,date:'2026-12-17',requestId:randomUUID(),meals:[
     {slot:'breakfast',attendeeIds:[adult],items:[{recipeId:recipe.id,amounts:[{personId:adult,quantity:1}]}]},
     {slot:'lunch',attendeeIds:[adult],adaptComposition:true,items:[{recipeId:recipe.id,amounts:[{personId:adult,quantity:1}]}]},

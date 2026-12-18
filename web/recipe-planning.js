@@ -1,4 +1,5 @@
 import {cookingPeriod,planningPeriod,shiftPlanningDate,validPlanningDate} from './planning-periods.js';
+import {adaptedServiceTotals,adaptedServiceLabels} from './cooking-sheet.js';
 const names={breakfast:'Petit-déjeuner',lunch:'Déjeuner',snack:'Collation après-midi',dinner:'Dîner'};
 const node=(tag,text,className)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n;};
 const label=(text,input)=>{const l=node('label',text);l.append(input);return l;};
@@ -10,11 +11,15 @@ function modal(title){
  return {d,form,body,message,submit,busy(value){busy=value;body.inert=value;submit.disabled=cancel.disabled=value;}};
 }
 export function mealCookingRecipes(meal,recipes){
- const found=new Map();for(const item of meal.items??[]){if(!item.recipe)continue;const id=item.recipe.parentRecipeId??item.recipeId;
-  if(!found.has(id))found.set(id,recipes.find(r=>r.id===id)??{id,name:item.recipe.parentRecipeName??item.recipe.name,yield:item.recipe.yield});
+ const found=new Map();for(const item of meal.items??[]){if(!item.recipe)continue;const source=recipes.find(r=>r.id===item.recipe.choiceOrigin?.adaptedFrom);
+  const adapted=source?.separateStarch||source?.servingParts?.length>1;
+  const id=adapted?source.id:item.recipe.parentRecipeId??item.recipeId;
+  const key=adapted?id+':adapted':id;
+  if(!found.has(key))found.set(key,adapted?{...source,cookingId:item.recipeId,adapted:true}:recipes.find(r=>r.id===id)??{id,name:item.recipe.parentRecipeName??item.recipe.name,yield:item.recipe.yield});
  }
  const roots=[...found.values()];
  return roots.map(recipe=>{
+  if(recipe.adapted)return {...recipe,label:recipe.name+(roots.some(other=>other!==recipe&&other.name===recipe.name)?' · adaptée':'')};
   if(roots.filter(other=>other.name===recipe.name).length===1)return {...recipe,label:recipe.name};
   const amounts=meal.items.filter(item=>item.recipeId===recipe.id).flatMap(item=>item.amounts??[]);
   const total=amounts.reduce((sum,amount)=>sum+Number(amount.quantity),0);
@@ -73,12 +78,16 @@ export function createRecipePlanning({api,getHousehold,getAdditions,onPlan,onCoo
  function cook(meal,recipes){
   const roots=mealCookingRecipes(meal,recipes);if(!roots.length)return;
   const ui=modal('Cuisiner depuis le calendrier'),recipe=node('select'),scope=node('select'),summary=node('div',null,'cooking-scope-summary');recipe.setAttribute('aria-label','Recette à cuisiner');scope.setAttribute('aria-label','Période à cuisiner');
-  for(const r of roots)recipe.add(new Option(r.label,r.id));for(const [id,text] of [['meal','Ce repas uniquement'],['week','Cette semaine'],['fortnight','Cette semaine et la suivante'],['month','Ce mois']])scope.add(new Option(text,id));
+  for(const r of roots)recipe.add(new Option(r.label,r.cookingId??r.id));for(const [id,text] of [['meal','Ce repas uniquement'],['week','Cette semaine'],['fortnight','Cette semaine et la suivante'],['month','Ce mois']])scope.add(new Option(text,id));
   ui.body.append(label('Recette',recipe),label('Préparer pour',scope),summary,node('small','Seules les quantités de cette recette, dans cette combinaison, sont regroupées. Le stock disponible et les lots minimums sont pris en compte. La liste de courses conserve sa période.'));ui.submit.textContent='Ouvrir la fiche Cuisiner';let loaded=null,sequence=0;
   async function load(){const seq=++sequence;loaded=null;ui.submit.disabled=true;ui.message.textContent='Calcul des besoins…';const period=cookingPeriod(meal.mealDate,scope.value);summary.textContent='Du '+display(period.start)+' au '+display(period.end);
    try{const result=await api('/api/planning/meals/'+meal.id+'/cooking?householdId='+encodeURIComponent(getHousehold().id)+'&recipeId='+recipe.value+'&scope='+scope.value);if(seq!==sequence||!ui.d.isConnected)return;loaded=result;
     const parts=result.preparations;summary.replaceChildren(node('p','Du '+display(result.period.start)+' au '+display(result.period.end)+' · '+result.mealCount+' repas concerné(s)'));
-    for(const part of parts){const unit={portion:'portions',piece:'pièces',slice:'tranches'}[part.unitId]??part.unitId;summary.append(node('p',part.name+' · Prévu : '+Number(part.plannedQuantity).toLocaleString('fr-FR')+' '+unit+' · couvert par le stock : '+Number(part.coveredQuantity).toLocaleString('fr-FR')+' → à préparer : '+Number(part.toMakeQuantity).toLocaleString('fr-FR')+' '+unit));}
+    const adapted=parts.every(p=>p.adaptedFrom)&&parts.length;
+    if(adapted){
+      const planned=new Map(adaptedServiceTotals({parts},'plannedQuantity')),covered=new Map(adaptedServiceTotals({parts},'coveredQuantity'));
+      for(const [part,quantity] of adaptedServiceTotals({parts}))summary.append(node('p',(adaptedServiceLabels[part]??part)+' · Prévu : '+planned.get(part).toLocaleString('fr-FR')+' g · stock : '+covered.get(part).toLocaleString('fr-FR')+' g → à préparer : '+quantity.toLocaleString('fr-FR')+' g'));
+    }else for(const part of parts){const unit={portion:'portions',piece:'pièces',slice:'tranches'}[part.unitId]??part.unitId;summary.append(node('p',part.name+' · Prévu : '+Number(part.plannedQuantity).toLocaleString('fr-FR')+' '+unit+' · couvert par le stock : '+Number(part.coveredQuantity).toLocaleString('fr-FR')+' → à préparer : '+Number(part.toMakeQuantity).toLocaleString('fr-FR')+' '+unit));}
     ui.message.textContent=parts.some(p=>p.toMakeQuantity>0)?'Les ingrédients suivront les quantités à préparer.':'Aucun besoin restant sur cette sélection : repas déjà préparés ou quantités couvertes par le stock.';ui.submit.disabled=false;
    }catch{if(seq===sequence)ui.message.textContent='Impossible de calculer les besoins. Aucun stock ni menu n’a été modifié.';}
   }

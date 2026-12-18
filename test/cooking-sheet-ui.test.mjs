@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { productionRecipe, scaledIngredients, scaledSourceIngredients, cookingYield, suggestedServingQuantities } from '../web/cooking-sheet.js';
+import { productionRecipe, scaledIngredients, scaledSourceIngredients, cookingYield, suggestedServingQuantities, suggestedProductionQuantity, adaptedCookingRecipe, adaptedServiceTotals, adaptedPersonPortions, adaptedServiceLabels } from '../web/cooking-sheet.js';
 
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const start=source.indexOf('let cookingRecipeId=null,cookingRequest=null');
@@ -14,15 +14,15 @@ function cookingUI(){
   const element=()=>({value:'',hidden:false,children:[],handlers:{},options:[{},{}],classList:{toggle(){}},
     append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
     addEventListener(name,fn){this.handlers[name]=fn;},setAttribute(){},showModal(){this.open=true;},close(){this.open=false;}});
-  const form=element();form.elements=Object.fromEntries(['quantity','producedOn','storage','note'].map(k=>[k,element()]));
+  const form=element();form.id='cook-form';form.querySelector=()=>null;form.elements=Object.fromEntries(['quantity','producedOn','storage','note','reservePeriod','plannedStart','plannedEnd'].map(k=>[k,element()]));
   form.reset=()=>{for(const field of Object.values(form.elements))field.value='';form.elements.storage.value='freezer';};
   form.reportValidity=()=>form.elements.quantity.disabled||Number(form.elements.quantity.value)>0;
   const elements=new Map([['#cook-form',form]]),requests=[];
   const recipe={id:'parent',name:'Fictitious bowl',productionType:'batch_cooking',yield:{amount:4,unitId:'portion'},
     servingParts:[{id:'whole',yield:{amount:2760,unitId:'g'}}],lines:[{foodName:'Ingredient',quantity:2760,unitId:'g'}]};
   const $=selector=>{if(!elements.has(selector))elements.set(selector,element());return elements.get(selector);};
-  const context={renderCookingMethod:()=>{},$,document:{createElement:element,createTextNode:text=>({textContent:text})},state:{household:{id:'household'},recipes:[recipe]},
-    mountCookingInstagram,productionRecipe,scaledIngredients,scaledSourceIngredients,cookingYield,suggestedServingQuantities,formatQty:q=>String(q),displayDate:value=>value,localDateValue:()=> '2026-10-19',
+  const context={renderCookingMethod:()=>{},$,document:{createElement:element,createTextNode:text=>({textContent:text})},state:{household:{id:'household'},recipes:[recipe],people:[{id:'p',displayName:'Convive fictif'}]},
+    mountCookingInstagram,productionRecipe,scaledIngredients,scaledSourceIngredients,cookingYield,suggestedServingQuantities,suggestedProductionQuantity,adaptedCookingRecipe,adaptedServiceTotals,adaptedPersonPortions,adaptedServiceLabels,formatQty:q=>String(q),displayDate:value=>value,localDateValue:()=> '2026-10-19',
     showMessage:(target,text)=>{target.textContent=text;},newProductionRequestId:()=> 'request',
     api:async(path,options)=>{requests.push({path,payload:JSON.parse(options.body)});return {};},
     refreshShopping:async()=>{},refreshDashboard:async()=>{},refreshCalendar:async()=>{}};
@@ -201,4 +201,24 @@ test('the cooking selector distinguishes contributions with the same recipe name
   assert.deepEqual(mealCookingRecipes(meal,[]).map(recipe=>recipe.label),[
     'Riz adapté · 210 g · Premier','Riz adapté · 240 g · Second',
   ]);
+});
+
+test('adapted cooking shows all services together and submits exact snapshot quantities',async()=>{
+ const ui=cookingUI();
+ const row=(recipeId,adaptedPart,yieldAmount,toMakeQuantity,foodId,quantity,unitId)=>({
+   recipeId,adaptedFrom:'parent',adaptedPart,yieldAmount,toMakeQuantity,unitId:'g',plannedQuantity:toMakeQuantity,coveredQuantity:0,
+   plannedByPerson:{p:yieldAmount},adaptedLines:[{foodId,foodName:foodId,quantity,unitId}],
+ });
+ const parts=[row('a','main',100,200,'egg',2,'piece'),row('b','starch',90,90,'rice',40,'g'),row('c','vegetables',150,150,'vegetables',150,'g')];
+ ui.open(0,'2026-10-19',{adapted:true,parts,plannedStart:'2026-10-20',plannedEnd:'2026-10-20',plannedMealId:'meal'});
+ const text=entry=>typeof entry==='string'?entry:[entry.textContent??'',...(entry.children??[]).map(text)].join('');
+ const ingredients=text(ui.$('#cook-ingredients'));
+ assert.match(ingredients,/4 pièces · egg/);assert.match(ingredients,/40 g · rice/);assert.match(ingredients,/150 g · vegetables/);
+ assert.match(text(ui.$('#cook-planned')),/Convive fictif/);
+ assert.equal(ui.form.elements.reservePeriod.disabled,true);
+ await ui.submit();
+ assert.equal(ui.requests[0].payload.adaptedComposition,true);
+ assert.equal(ui.requests[0].payload.recipeId,'parent');
+ assert.equal(ui.requests[0].payload.plannedMealId,'meal');
+ assert.deepEqual(ui.requests[0].payload.servingQuantities,[{recipeId:'a',quantity:200},{recipeId:'b',quantity:90},{recipeId:'c',quantity:150}]);
 });

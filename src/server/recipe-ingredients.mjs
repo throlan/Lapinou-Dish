@@ -19,14 +19,14 @@ export function recipeMinimumInYield(recipe){
 // References stay live: no copied nutrition or duplicated catalogue food.
 export async function loadRecipeGraph(client,householdId) {
   const recipes=await client.query(`SELECT id,name,yield_amount,yield_unit_id,output_units,production_type,minimum_production_amount,minimum_production_unit_id,
-    parent_recipe_id,separate_starch,cooking_factors,serving_part_active FROM recipes WHERE household_id=$1`,[householdId]);
+    parent_recipe_id,separate_starch,cooking_factors,serving_part_active,choice_origin FROM recipes WHERE household_id=$1`,[householdId]);
   const lines=await client.query(`SELECT l.recipe_id,l.food_id,l.ingredient_recipe_id,l.quantity,l.unit_id,l.serving_part,l.cooking_factor,l.cooking_state,
     f.canonical_name,f.grams_per_millilitre,f.cooking_factor AS food_cooking_factor,
     COALESCE((SELECT jsonb_object_agg(c.unit_id,c.grams_per_unit) FROM food_unit_conversions c WHERE c.food_id=f.id),'{}'::jsonb) AS grams_per_unit
     FROM recipe_lines l JOIN recipes r ON r.id=l.recipe_id LEFT JOIN foods f ON f.id=l.food_id
     WHERE r.household_id=$1 ORDER BY l.sort_order,l.id`,[householdId]);
   const graph=new Map(recipes.rows.map(r=>[r.id,{id:r.id,name:r.name,yield:{amount:Number(r.yield_amount),unitId:r.yield_unit_id},
-    outputUnits:r.output_units??{},productionType:r.production_type,minimumProductionAmount:Number(r.minimum_production_amount??0),minimumProductionUnitId:r.minimum_production_unit_id??r.yield_unit_id,parentRecipeId:r.parent_recipe_id,servingPartActive:r.serving_part_active,
+    outputUnits:r.output_units??{},productionType:r.production_type,minimumProductionAmount:Number(r.minimum_production_amount??0),minimumProductionUnitId:r.minimum_production_unit_id??r.yield_unit_id,parentRecipeId:r.parent_recipe_id,servingPartActive:r.serving_part_active,choiceOrigin:r.choice_origin,
     separateStarch:r.separate_starch,cookingFactors:r.cooking_factors??{},lines:[],parts:[]}]));
   for(const r of graph.values())if(r.parentRecipeId&&r.servingPartActive!==false)graph.get(r.parentRecipeId)?.parts.push(r);
   for(const l of lines.rows)graph.get(l.recipe_id).lines.push({foodId:l.food_id,recipeId:l.ingredient_recipe_id,
@@ -115,6 +115,7 @@ export async function recipeRequirements(client,householdId,startDate,endDate,{m
   }
   const buckets=await loadStockBuckets(client,householdId,initialStock,identity);
   const events=await client.query(`SELECT m.id,m.meal_date::text AS date,i.recipe_id,i.role,
+    jsonb_agg(jsonb_build_object('personId',a.person_id,'quantity',a.quantity)) AS amounts,
     sum(a.quantity)-COALESCE((SELECT sum(u.quantity) FROM recipe_stock_uses u WHERE u.planned_item_id=i.id AND u.automatic AND u.cancelled_at IS NULL),0) AS quantity
     FROM planned_meals m JOIN planned_meal_items i ON i.meal_id=m.id JOIN planned_amounts a ON a.planned_item_id=i.id
     WHERE m.household_id=$1 AND m.prepared_at IS NULL AND m.meal_date<=$2::date
@@ -142,12 +143,15 @@ export async function recipeRequirements(client,householdId,startDate,endDate,{m
       addPlannedStock(buckets,stockKey,event.extra?produceQuantity:produceQuantity-missing,event.date);
       if(!event.extra)reservations.set(stockKey,(reservations.get(stockKey)??0)+quantity);
     }
-    const untrackedMenuRecipe=includeMenuRecipes&&!path.length&&(['main','dessert'].includes(event.role)||r.parentRecipeId);
+    const adaptedFrom=!path.length&&r.choiceOrigin?.adaptedFrom&&graph.get(r.choiceOrigin.adaptedFrom)?.separateStarch?r.choiceOrigin.adaptedFrom:null;
+    const untrackedMenuRecipe=includeMenuRecipes&&!path.length&&(['main','dessert'].includes(event.role)||r.parentRecipeId||adaptedFrom);
     if(inRange && (r.productionType!=='none'||includeUntracked||untrackedMenuRecipe)&&!event.extra){
       const p=preparations.get(recipeId)??{recipeId,parentRecipeId:r.parentRecipeId,name:r.name,productionType:r.productionType,
+        ...(adaptedFrom?{adaptedFrom,adaptedPart:r.choiceOrigin.part??'main',adaptedLines:r.lines.map(line=>({...line,foodName:line.name??graph.get(line.recipeId)?.name})),plannedByPerson:{}}:{}),
         unitId:r.yield.unitId,yieldAmount:r.yield.amount,plannedQuantity:0,coveredQuantity:0,toMakeQuantity:0,
         minimumProductionQuantity:r.minimumProductionQuantity??0,minimumProductionAmount:r.minimumProductionAmount??0,
         minimumProductionUnitId:r.minimumProductionUnitId??r.yield.unitId,stockQuantity:initialStock.get(stockKey)??0,firstDate:event.date,lastDate:event.date,meals:new Set()};
+      if(adaptedFrom)for(const amount of event.amounts??[])p.plannedByPerson[amount.personId]=(p.plannedByPerson[amount.personId]??0)+Number(amount.quantity);
       p.plannedQuantity+=quantity;p.coveredQuantity+=covered;p.toMakeQuantity+=r.productionType==='none'?missing:produceQuantity;p.lastDate=event.date;p.meals.add(event.id);preparations.set(recipeId,p);
     }
     const ingredientQuantity=r.productionType==='none'?missing:produceQuantity;
