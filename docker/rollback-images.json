@@ -52,5 +52,10 @@
     "version": "0.19.2",
     "digest": "sha256:ae88c6abc5a793175c6f1bdb14933d9fcfff1c235ef4fa8ef207d5a6c0cdcbb3",
     "revision": "f47f08f51b12ab64562dffd6edf4cc284177ed8c"
+  },
+  {
+    "version": "0.19.3",
+    "digest": "sha256:30ba055a47212250d31b9cac84598e7df0e6f31c403c08e34d46f91433ad7094",
+    "revision": "8575a2df0922c89363dd0d9eb9d8dca473b98008"
   }
 ]
