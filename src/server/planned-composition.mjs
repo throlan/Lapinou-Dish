@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {adaptIngredients, distributeMixedPreparation} from '../domain/adapted-ingredients.mjs';
+import {partitionIndividualServices} from '../domain/individual-partition.mjs';
 import {toGrams} from '../domain/foods.ts';
 import {effectiveServingCaps} from '../../web/meal-config.js';
 import {nestedPool} from './accounts.mjs';
@@ -16,14 +17,31 @@ export async function adaptPlannedItems(client, data) {
   const warnings = [];
   const handled = new Set();
   const mains = data.items.filter(item=>item.role==='main');
-  for (const item of mains) {
+  const processedMains=new Set();
+  for (const originalItem of mains) {
+    if(processedMains.has(originalItem))continue;
+    let item=originalItem;
     const selected = await readRecipe(client,item.recipeId);
     const parentId = selected?.parentRecipeId ?? selected?.choiceOrigin?.adaptedFrom;
     const source = parentId ? await readRecipe(client,parentId) : selected;
+    const individual=source?.separateStarch&&source.yield.unitId==='portion'&&
+      source.lines.some(line=>['starch','vegetables'].includes(line.servingPart))&&
+      source.lines.every(line=>line.recipeId||['served_raw','already_cooked','cooked_from_raw'].includes(line.cookingState));
     if (!source || source.recipeArchived || ['piece','slice'].includes(source.yield.unitId) || source.outputUnits.piece>0 || source.outputUnits.slice>0 ||
-        source.choiceGroups.length || !source.lines.some(line=>Object.keys(line.portionRule??{}).length||line.foodPortionRule)) {
+        source.choiceGroups.length || !individual && !source.lines.some(line=>Object.keys(line.portionRule??{}).length||line.foodPortionRule)) {
       items.push(item);
       continue;
+    }
+    const group=[originalItem];
+    if(individual){
+      for(const other of mains.filter(other=>other!==originalItem&&!processedMains.has(other))){
+        const recipe=await readRecipe(client,other.recipeId);
+        if((recipe?.parentRecipeId??recipe?.choiceOrigin?.adaptedFrom??recipe?.id)===source.id)group.push(other);
+      }
+      item={...originalItem,amounts:group.flatMap(other=>other.amounts)};
+      if(new Set(item.amounts.map(amount=>amount.personId)).size!==item.amounts.length)
+        return {error:'incompatible-portion-rules',warnings:[{code:'duplicate-service-attendees'}],recipeName:source.name};
+      group.forEach(other=>processedMains.add(other));
     }
     const sourceParts = new Set(source.servingParts.map(part=>part.id));
     const possibleSides = data.items.filter(other=>other.role==='accompaniment');
@@ -34,27 +52,27 @@ export async function adaptPlannedItems(client, data) {
     }
     const sides = ['starch','vegetables'].filter(part=>source.lines.some(line=>line.servingPart===part));
     if (selected.parentRecipeId && !data.adaptWholeServingGroup && linkedItems.length!==sides.length ||
-        mains.some(other=>other!==item&&other.amounts.some(amount=>item.amounts.some(main=>main.personId===amount.personId)))) {
+        mains.some(other=>!group.includes(other)&&other.amounts.some(amount=>item.amounts.some(main=>main.personId===amount.personId)))) {
       warnings.push({code:'multiple-main-items-or-missing-service',recipeName:source.name});
-      items.push(item);
+      items.push(...group);
       continue;
     }
     if (selected.parentRecipeId && !data.adaptWholeServingGroup && linkedItems.some(other=>other.amounts.length!==item.amounts.length ||
         other.amounts.some(amount=>!item.amounts.some(main=>main.personId===amount.personId)))) {
       warnings.push({code:'different-service-attendees',recipeName:source.name});
-      items.push(item);
+      items.push(...group);
       continue;
     }
-    const profiles = await profilesForItem(client,data,item,linkedItems);
+    const profiles = await profilesForItem(client,data,item,[...linkedItems,...group],individual);
     if (!profiles) {
       warnings.push({code:'profile-protected-or-target-missing',recipeName:source.name});
-      items.push(item);
+      items.push(...group);
       continue;
     }
     const graph = await loadRecipeGraph(client,data.householdId);
-    const lines = await ingredientInputs(client,source,graph);
+    const lines = await ingredientInputs(client,source,graph,individual);
     const originalServings = source.yield.unitId==='portion'?source.yield.amount:profiles.length;
-    const result = sides.length
+    const result = individual ? partitionIndividualServices(lines,profiles,originalServings) : sides.length
       ? planSeparateServices(source,lines,profiles,originalServings,sides)
       : planCommonService(source,lines,profiles,originalServings);
     if (result.error) return {...result,recipeName:source.name};
@@ -154,7 +172,7 @@ function planSeparateServices(source,lines,profiles,originalServings,sides) {
   return {preparations};
 }
 
-async function profilesForItem(client,data,item,linkedItems) {
+async function profilesForItem(client,data,item,linkedItems,individual=false) {
   const ids=item.amounts.map(amount=>amount.personId);
   const {rows}=await client.query(`SELECT p.id,p.birth_date::text,
     (SELECT daily_energy_kcal FROM effective_energy_history WHERE person_id=p.id AND effective_from<=$2
@@ -163,7 +181,7 @@ async function profilesForItem(client,data,item,linkedItems) {
   if (rows.length!==ids.length || rows.some(profile=>!isAdultOn(profile.birth_date,data.mealDate) || !(profile.energy>0))) return null;
   const {ratios}=await readMealSettings(client,data.householdId);
   if (!(ratios[data.slot]>0)) return null;
-  const {caps}=await readServingCaps(client,data.householdId);
+  const {caps,commonProteinG}=await readServingCaps(client,data.householdId);
   const extras = new Map();
   for (const addition of data.items.filter(other=>other!==item&&!linkedItems.includes(other))) {
     const recipe=await readRecipe(client,addition.recipeId);
@@ -173,13 +191,17 @@ async function profilesForItem(client,data,item,linkedItems) {
     }
   }
   return rows.sort((a,b)=>a.id.localeCompare(b.id)).map(profile=>{
-    const cap=effectiveServingCaps(caps[profile.id]);
-    return {id:profile.id,maximumCookedG:Number.isFinite(cap.plateTotal)?cap.plateTotal:cap.mixed,
+    const overrides=caps[profile.id]??{};
+    const cap=effectiveServingCaps(individual?{...overrides,commonProteinG}:overrides);
+    // A configured individual cap remains relevant even when there is a household protein cap.
+    const servingCaps={...cap};
+    if(individual)for(const kind of ['meat','fish'])if(Number.isFinite(overrides[kind]))servingCaps[kind]=overrides[kind];
+    return {id:profile.id,...(individual?{servingCaps}:{}),maximumCookedG:Number.isFinite(cap.plateTotal)?cap.plateTotal:cap.mixed,
       targetKcal:Math.max(0,Number(profile.energy)*ratios[data.slot]-(extras.get(profile.id)??0))};
   });
 }
 
-async function ingredientInputs(client,source,graph) {
+async function ingredientInputs(client,source,graph,individual=false) {
   const {rows}=await client.query(`SELECT f.id,f.canonical_name AS name,f.food_category AS category,f.portion_rules,n.value_per_100g
     FROM foods f LEFT JOIN food_nutrients n ON n.food_id=f.id AND n.nutrient_id='energy_kcal'
     WHERE f.id=ANY($1::uuid[])`,[source.lines.map(line=>line.foodId).filter(Boolean)]);
@@ -192,7 +214,7 @@ async function ingredientInputs(client,source,graph) {
     const kind=food?ingredientKind(food,line.servingPart):null;
     const inferredKind={eggs:'egg',vegetables:'vegetable'}[kind]??kind;
     const foodRule=food?.portion_rules?.[line.unitId]??{};
-    const rule={
+    let rule={
       ...(kind==='starch'?{behavior:'adjust-calories'}:kind==='vegetables'?{behavior:'adjust-weight'}:{}),
       ...foodRule,...configuredRule,
     };
@@ -206,7 +228,23 @@ async function ingredientInputs(client,source,graph) {
       gramsPerUnit=toGrams(1,line.unitId,conversion);
       kcalPerUnit=food?.value_per_100g!=null && gramsPerUnit!=null?Number(food.value_per_100g)*gramsPerUnit/100:null;
     }
-    result.push({id:index,unitId:line.unitId,originalQuantity:line.quantity,gramsPerUnit,kcalPerUnit,
+    let unitId=line.unitId,originalQuantity=line.quantity;
+    if(individual&&kind==='eggs'&&unitId!=='piece'){
+      const piece=conversion.gramsPerUnit?.piece;
+      // Linked rules refer to original units; do not silently change their meaning.
+      if(piece>0&&gramsPerUnit>0&&rule.behavior!=='proportional'&&
+          !source.lines.some(other=>other.portionRule?.referenceIndex===index)){
+        const ratio=gramsPerUnit/piece;
+        for(const key of ['target','minimum','maximum','retainedWaterGPerUnit']){
+          if(rule[key]!=null)rule[key]*=key==='retainedWaterGPerUnit'?1/ratio:ratio;
+        }
+        originalQuantity*=ratio;
+        if(kcalPerUnit!=null)kcalPerUnit/=ratio;
+        gramsPerUnit=piece;unitId='piece';
+        rule={...food?.portion_rules?.piece,...rule,roundingStep:1};
+      }
+    }
+    result.push({id:index,unitId,originalQuantity,gramsPerUnit,kcalPerUnit,part:line.servingPart,
       ingredientKind:rule.ingredientKind??inferredKind,primaryProtein:rule.primaryProtein??['meat','fish','tofu','eggs'].includes(kind),
       ingredient:{...rule,referenceId:rule.referenceIndex},
       cookingState:line.recipeId?'already_cooked':line.cookingState,
@@ -218,7 +256,7 @@ async function ingredientInputs(client,source,graph) {
 
 async function compositionRecipe(client,householdId,source,preparation,part) {
   const lines=preparation.lines.filter(line=>line.quantity>0).map(line=>({
-    ...source.lines[line.id],quantity:line.quantity,portionRule:{},
+    ...source.lines[line.id],quantity:line.quantity,unitId:line.unitId,portionRule:{},
   }));
   const key=createHash('sha256').update(JSON.stringify([source.id,source.version,part,preparation.cookedG,
     lines.map(line=>[line.foodId,line.recipeId,line.quantity,line.unitId]),preparation.kcal,source.nutrition.batch])).digest('hex');

@@ -7,6 +7,7 @@ import {getFood,updateFood,validateFoodInput} from '../src/server/foods.mjs';
 import {createRecipe,readRecipe,updateRecipe,validateRecipeInput} from '../src/server/recipes.mjs';
 import {savePlannedMeal,listPlannedMeals,listPlannedRecipeIds,validatePlannedMeal} from '../src/server/planning.mjs';
 import {addPlanningDay,previewPlanningDay} from '../src/server/planning-copy.mjs';
+import {rawShoppingRequirements} from '../src/server/shopping-requirements.mjs';
 import {cookingForMeal} from '../src/server/planning-cooking.mjs';
 import {setMealPrepared} from '../src/server/meal-preparation.mjs';
 import {addStockLot,listShoppingRequirements,listStock} from '../src/server/household-planning.mjs';
@@ -141,6 +142,46 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   }
 
 
+
+  // Explicit cooking states select the individual engine, including a gram-to-piece conversion.
+  const egg=randomUUID();
+  await pool.query("INSERT INTO foods(id,canonical_name,source,cooking_factor) VALUES($1,'Oeuf entier fictif','manual',1)",[egg]);
+  await pool.query("INSERT INTO food_nutrients(food_id,nutrient_id,value_per_100g) VALUES($1,'energy_kcal',140)",[egg]);
+  await pool.query("INSERT INTO food_unit_conversions(food_id,unit_id,grams_per_unit,source_note) VALUES($1,'piece',50,'Fictif')",[egg]);
+  await pool.query("UPDATE households SET common_protein_portion_g=100 WHERE id=$1",[householdId]);
+  const individual=await createRecipe(pool,validateRecipeInput({...input,name:'Bowl individuel fictif',yield:{unitId:'portion',amount:2},
+    servingMode:'three',separateStarch:true,lines:[
+      {foodId:chicken,quantity:240,unitId:'g',servingPart:'main',cookingState:'cooked_from_raw',
+        portionRule:{ingredientKind:'meat',primaryProtein:true,roundingStep:10}},
+      {foodId:egg,quantity:150,unitId:'g',servingPart:'main',cookingState:'served_raw'},
+      {foodId:rice,quantity:100,unitId:'g',servingPart:'starch',cookingState:'cooked_from_raw',
+        portionRule:{ingredientKind:'starch',behavior:'adjust-calories',minimum:20}},
+      {foodId:vegetable,quantity:200,unitId:'g',servingPart:'vegetables',cookingState:'served_raw',
+        portionRule:{ingredientKind:'vegetable',behavior:'adjust-weight',minimum:30}},
+    ],
+  }).data);
+  assert.ok(individual.id,JSON.stringify(individual));
+  const individualDate='2026-12-19';
+  const individualPayload=validatePlannedMeal({...splitPayload,mealDate:individualDate,
+    items:[{recipeId:individual.id,amounts:[{personId:adult,quantity:1},{personId:minor,quantity:1}]}],
+  }).data;
+  const individualMeal=await savePlannedMeal(pool,null,individualPayload);
+  assert.ok(individualMeal.id,JSON.stringify(individualMeal));
+  const individualMain=individualMeal.items.find(item=>item.role==='main');
+  assert.equal(individualMain.recipe.lines[0].quantity,100);
+  assert.equal(individualMain.recipe.lines[1].quantity,2);
+  assert.equal(individualMain.recipe.lines[1].unitId,'piece');
+  assert.equal(individualMain.amounts.length,2);
+  assert.ok(individualMain.amounts.every(amount=>amount.quantity===individualMain.recipe.yield.amount));
+  const individualShopping=await listShoppingRequirements(pool,householdId,individualDate,individualDate);
+  assert.equal(individualShopping.find(line=>line.foodId===egg).neededQuantity,4);
+  const individualRaw=await rawShoppingRequirements(pool,householdId,individualDate,individualDate);
+  assert.equal(individualRaw.find(line=>line.foodId===chicken).quantity,200);
+  const individualReplan=await savePlannedMeal(pool,individualMeal.id,validatePlannedMeal({...individualPayload,
+    items:individualMeal.items.map(item=>({recipeId:item.recipeId,role:item.role,amounts:item.amounts})),
+  }).data);
+  assert.ok(individualReplan.id,JSON.stringify(individualReplan));
+  assert.equal(individualReplan.items.find(item=>item.role==='main').recipeId,individualMain.recipeId);
 
   const day={householdId,date:'2026-12-17',requestId:randomUUID(),meals:[
     {slot:'breakfast',attendeeIds:[adult],items:[{recipeId:recipe.id,amounts:[{personId:adult,quantity:1}]}]},
