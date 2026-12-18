@@ -1,3 +1,4 @@
+import {effectiveServingCaps} from '../web/meal-config.js';
 import {servedGramsPerUnit} from '../web/main-dish-cap.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -221,4 +222,22 @@ test('recalculating an infeasible existing meal retains saved servings and expla
   const warnings=context.calculate([item],['a'],{date:'2026-12-11',slot:'lunch',quiet:true,savedMeal});
   assert.equal(item.amounts.a,'2');
   assert.match(warnings.join(' '),/contraintes de portion incompatibles.*portions enregistrées sont conservées/);
+});
+
+test('explicit recalculation of a saved legacy split meal uses raw mass, not the previous cooked quantity',()=>{
+ const people=['a','b','c','d'].map(id=>({id,energy:2400}));
+ const parts=['main','starch','vegetables'];
+ const recipes=parts.map((servingPart,index)=>({id:servingPart,parentRecipeId:'plate',servingPart,
+   yield:{amount:[385,460,800][index],unitId:'g'},servingLoad:[{meat:500/385},{starch:1},{vegetables:1}][index],
+   nutrition:{perYieldUnit:{energyKcal:[1.6,1.3,.5][index],proteinG:.02}}}));
+ const parent={id:'plate',yield:{amount:4,unitId:'portion'},servingParts:recipes};
+ const context={...planner,effectiveServingCaps,servedGramsPerUnit,format:String,state:{recipes:[parent],people,commonProteinG:200},
+   allPlanningRecipes:()=>[parent,...recipes],latestProfile:person=>({dailyEnergyKcal:person.energy})};
+ addIndividualMealItemRule(context);
+ runInNewContext(source.slice(start,end)+'\nglobalThis.calculate=applyAutomaticPortions;',context);
+ const items=recipes.map((recipe,i)=>({recipeId:recipe.id,role:i?'accompaniment':'main',amounts:Object.fromEntries(people.map(person=>[person.id,String([200,100,200][i])]))}));
+ const savedMeal={items:items.map(item=>({...item,amounts:people.map(person=>({personId:person.id,quantity:Number(item.amounts[person.id])}))}))};
+ context.calculate(items,people.map(p=>p.id),{date:'2026-12-18',slot:'lunch',quiet:true,savedMeal});
+ assert.deepEqual(Object.values(items[0].amounts).map(Number),[154,154,154,154]);
+ assert.equal(savedMeal.items[0].amounts[0].quantity,200,'the persisted meal stays unchanged until the user saves');
 });

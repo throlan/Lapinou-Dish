@@ -28,7 +28,7 @@ import { batchCookingWindow } from './preparation-weeks.js';
 import { clampFoodPageOffset } from './food-pagination.js';
 import {catalogueCurrent,catalogueSame,catalogueSelectionIssue,catalogueExclusion,filterCatalogueReview,catalogueReviewCsv} from './catalogue-review.js';
 import { groupPreparations, suggestedProductionQuantity, suggestedServingQuantities, scaledIngredients, scaledSourceIngredients, productionRecipe, cookingYield, adaptedCookingRecipe, adaptedServiceTotals, adaptedPersonPortions, adaptedServiceLabels } from './cooking-sheet.js';
-import { calendarMealTitle, recipeEnergyBadge, ingredientCookingFactor, recipeServiceChoices, recipeServiceMode, recipePortioningLabels, recipePortioningMode, suggestRecipePortioning, recipeDisplayPreferences, filterRecipeDirectory, recipeCardForSource, recipeMissingData, recipeMomentLabel, recipeTypeLabel, recipePlanningLabel } from './recipe-directory.js';
+import { calendarMealTitle, calendarRecipeName, calendarRawProteinMass, recipeEnergyBadge, ingredientCookingFactor, recipeServiceChoices, recipeServiceMode, recipePortioningLabels, recipePortioningMode, suggestRecipePortioning, recipeDisplayPreferences, filterRecipeDirectory, recipeCardForSource, recipeMissingData, recipeMomentLabel, recipeTypeLabel, recipePlanningLabel } from './recipe-directory.js';
 
 const api=createApiClient();
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -176,7 +176,7 @@ function recipeImageElement(recipe,className){
   return image;
 }
 function mealPhotoRecipe(meal){
-  return meal.items?.map(item=>item.recipe?.imageAvailable?item.recipe:state.recipes.find(recipe=>recipe.id===item.recipe?.parentRecipeId&&recipe.imageAvailable)).find(Boolean);
+  return meal.items?.map(item=>item.recipe?.imageAvailable?item.recipe:state.recipes.find(recipe=>recipe.id===(item.recipe?.choiceOrigin?.adaptedFrom??item.recipe?.parentRecipeId)&&recipe.imageAvailable)).find(Boolean);
 }
 function dashboardPanel(title, className='dashboard-panel') {
   const panel=document.createElement('section'); panel.className=className;
@@ -195,7 +195,7 @@ function mealNutritionForPerson(meal,personId) {
     if(energy==null||prot==null||!item.recipe?.nutrition?.complete) missing=true;
     if(energy!=null)kcal+=energy*amount.quantity;
     if(prot!=null)protein+=prot*amount.quantity;
-    items.push({name:item.recipe?.name??'Recette supprimée',quantity:item.recipe?displayServingQuantity(item.recipe,amount.quantity):amount.quantity,
+    items.push({recipe:item.recipe,canonicalQuantity:amount.quantity,name:item.recipe?.name??'Recette supprimée',quantity:item.recipe?displayServingQuantity(item.recipe,amount.quantity):amount.quantity,
       unit:item.recipe?servingUnitLabel(servingUnit(item.recipe)):'portion'});
   }
   return {kcal,protein,missing,items};
@@ -263,7 +263,7 @@ async function refreshDashboard() {
           const photoRecipe=mealPhotoRecipe(meal);
           mealCard.append(recipeImageElement(photoRecipe,'dashboard-meal-photo'));
           const name=document.createElement('strong');name.textContent=meal.isOccasion?meal.occasionTitle||'Repas exceptionnel':
-            [...new Set(meal.items?.map(item=>item.recipe?.parentRecipeId?item.recipe.name.split(' — ')[0]:item.recipe?.name??'Recette supprimée'))].join(' + ')||'Repas';
+            [...new Set(meal.items?.map(item=>calendarRecipeName(item.recipe,state.recipes)))].join(' + ')||'Repas';
           const preview=document.createElement('small');preview.textContent=meal.isOccasion?'Hors quotas':
             meal.items?.slice(0,2).map(item=>item.recipe?`${formatQty(item.amounts.reduce((sum,amount)=>sum+displayServingQuantity(item.recipe,amount.quantity),0))} ${servingUnitLabel(servingUnit(item.recipe))}`:'Recette supprimée').join(' · ')||'Portions à préciser';
           const status=document.createElement('small');status.className='stock-status';status.textContent=mealStatusLabel(meal);
@@ -4853,7 +4853,10 @@ function openMealDetails(meal) {
     } else {
       const portions = document.createElement('ul');
       for (const item of mealNutritionForPerson(meal,person.id).items) {
-        const line = document.createElement('li'); line.textContent = `${item.name} : ${formatQty(item.quantity)} ${item.unit}`; portions.append(line);
+        const line = document.createElement('li');
+        const raw=calendarRawProteinMass(item.recipe,item.canonicalQuantity);
+        const served=item.unit==='g'&&(item.recipe?.parentRecipeId||item.recipe?.choiceOrigin?.adaptedFrom);
+        line.textContent = `${item.name} : ${formatQty(item.quantity)} ${item.unit}${served?' servis':''}${raw==null?'':` (${formatQty(raw)} g de viande, poisson ou tofu avant cuisson)`}`; portions.append(line);
       }
       if (!portions.childElementCount) { const empty = document.createElement('p'); empty.textContent = 'Aucune portion prévue.'; section.append(empty); }
       else section.append(portions);
@@ -4888,7 +4891,7 @@ function renderMealCard(meal) {
   const photoRecipe=mealPhotoRecipe(meal);
   heading.append(recipeImageElement(photoRecipe,'planned-meal-photo'));
   const details = document.createElement('button'); details.type = 'button';
-  details.textContent = calendarMealTitle(meal);
+  details.textContent = calendarMealTitle(meal,state.recipes);
   details.setAttribute('aria-label',`Voir les portions du repas : ${details.textContent}`);
   details.addEventListener('click',()=>openMealDetails(meal));heading.append(details);card.append(heading);
   const printItems = document.createElement('div'); printItems.className = 'print-meal-items';

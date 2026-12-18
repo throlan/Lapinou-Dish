@@ -81,12 +81,30 @@ export function recipePlanningLabel(recipe) {
   return `${recipe.parentRecipeName??recipe.name.split(' — ')[0]} · ${partLabel} · ${details}${recipe.servingPartActive===false?' · ancienne composition':''}`;
 }
 export function recipeMomentLabel(moment) { return MOMENT_LABELS[moment] ?? moment; }
-export function calendarMealTitle(meal){
+// Adapted records are physical preparation snapshots, not extra recipe names.
+export function calendarRecipeName(recipe,recipes=[]){
+  if(!recipe)return 'Recette supprimée';
+  const sourceId=recipe.choiceOrigin?.adaptedFrom;
+  if(sourceId){
+    const source=recipes.find(entry=>entry.id===sourceId);
+    return source?.name??String(recipe.name??'Recette').replace(/ — (?:portions adaptées|féculents adaptés|légumes adaptés)$/u,'');
+  }
+  return recipe.parentRecipeId?recipe.parentRecipeName??recipe.name:recipe.name;
+}
+// The portion stored in the calendar is a yield quantity (served grams for
+// split recipes). Raw protein mass is a separate, derived kitchen quantity.
+export function calendarRawProteinMass(recipe,quantity){
+  const origin=recipe?.choiceOrigin;
+  if(recipe?.yield?.unitId!=='g'||(recipe.servingPart!=='main'&&!(origin?.adaptedFrom&&(origin.part??'main')==='main')))return null;
+  const loads=['meat','fish','tofu'].filter(key=>Object.hasOwn(recipe.servingLoad??{},key)).map(key=>recipe.servingLoad[key]);
+  if(!loads.length||loads.some(value=>!Number.isFinite(value)||value<0)||!(Number(quantity)>0))return null;
+  const total=loads.reduce((sum,value)=>sum+value,0)*Number(quantity);
+  return total>0?total:null;
+}
+export function calendarMealTitle(meal,recipes=[]){
   if(meal.isOccasion)return `✨ ${meal.occasionTitle || 'Repas exceptionnel'} · hors quotas`;
   const items=meal.items??[],main=items.filter(item=>['main','accompaniment'].includes(item.role??'main'));
-  return [...new Set((main.length?main:items).map(item=>item.recipe?.parentRecipeId
-    ? item.recipe.parentRecipeName??item.recipe.name
-    : item.recipe?.name??'Recette supprimée'))].join(' + ')||'Repas';
+  return [...new Set((main.length?main:items).map(item=>calendarRecipeName(item.recipe,recipes)))].join(' + ')||'Repas';
 }
 function normalize(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr'); }
 

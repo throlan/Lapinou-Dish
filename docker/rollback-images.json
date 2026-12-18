@@ -67,5 +67,10 @@
     "version": "0.19.5",
     "digest": "sha256:732050284557da62b6346c50786183bbcd669f745861c1e18775ccb6cf95dbff",
     "revision": "ca80a7da1282e532c1bef1944aa3329466807af1"
+  },
+  {
+    "version": "0.19.6",
+    "digest": "sha256:685d431a8173378d74229d0b2b046b74a83e7dd255ecc0771bff8da59cba7d72",
+    "revision": "c5c8220d32b0eac414fe0d06a53282737ca018cc"
   }
 ]
