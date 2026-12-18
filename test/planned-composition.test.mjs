@@ -144,10 +144,12 @@ test('calendar persists adapted ingredients and shares their quantities with coo
 
 
   // Explicit cooking states select the individual engine, including a gram-to-piece conversion.
-  const egg=randomUUID();
+  const egg=randomUUID(),skyr=randomUUID();
   await pool.query("INSERT INTO foods(id,canonical_name,source,cooking_factor) VALUES($1,'Oeuf entier fictif','manual',1)",[egg]);
   await pool.query("INSERT INTO food_nutrients(food_id,nutrient_id,value_per_100g) VALUES($1,'energy_kcal',140)",[egg]);
   await pool.query("INSERT INTO food_unit_conversions(food_id,unit_id,grams_per_unit,source_note) VALUES($1,'piece',50,'Fictif')",[egg]);
+  await pool.query("INSERT INTO foods(id,canonical_name,source,cooking_factor) VALUES($1,'Skyr nature fictif','manual',1)",[skyr]);
+  await pool.query("INSERT INTO food_nutrients(food_id,nutrient_id,value_per_100g) VALUES($1,'energy_kcal',60)",[skyr]);
   await pool.query("UPDATE households SET common_protein_portion_g=100 WHERE id=$1",[householdId]);
   const individual=await createRecipe(pool,validateRecipeInput({...input,name:'Bowl individuel fictif',yield:{unitId:'portion',amount:2},
     servingMode:'three',separateStarch:true,lines:[
@@ -158,14 +160,19 @@ test('calendar persists adapted ingredients and shares their quantities with coo
         portionRule:{ingredientKind:'starch',behavior:'adjust-calories',minimum:20}},
       {foodId:vegetable,quantity:200,unitId:'g',servingPart:'vegetables',cookingState:'served_raw',
         portionRule:{ingredientKind:'vegetable',behavior:'adjust-weight',minimum:30}},
+      {foodId:skyr,quantity:100,unitId:'g',servingPart:'vegetables',cookingState:'served_raw',
+        portionRule:{ingredientKind:'fish',primaryProtein:true}},
     ],
   }).data);
   assert.ok(individual.id,JSON.stringify(individual));
   const individualDate='2026-12-19';
   const individualPayload=validatePlannedMeal({...splitPayload,mealDate:individualDate,
-    items:[{recipeId:individual.id,amounts:[{personId:adult,quantity:1},{personId:minor,quantity:1}]}],
+    items:individual.servingParts.map(part=>({recipeId:part.id,role:part.servingPart==='main'?'main':'accompaniment',
+      amounts:[{personId:adult,quantity:100},{personId:minor,quantity:100}]})),
   }).data;
-  const individualMeal=await savePlannedMeal(pool,null,individualPayload);
+  const individualPreview=await savePlannedMeal(pool,null,individualPayload,{preview:true});
+  assert.match(individualPreview.compositionToken,/^[a-f0-9]{64}$/);
+  const individualMeal=await savePlannedMeal(pool,null,{...individualPayload,compositionToken:individualPreview.compositionToken});
   assert.ok(individualMeal.id,JSON.stringify(individualMeal));
   const individualMain=individualMeal.items.find(item=>item.role==='main');
   assert.equal(individualMain.recipe.lines[0].quantity,100);
@@ -173,6 +180,10 @@ test('calendar persists adapted ingredients and shares their quantities with coo
   assert.equal(individualMain.recipe.lines[1].unitId,'piece');
   assert.equal(individualMain.amounts.length,2);
   assert.ok(individualMain.amounts.every(amount=>amount.quantity===individualMain.recipe.yield.amount));
+  for(const personId of [adult,minor]){
+    const garnish=individualMeal.items.find(item=>item.recipe.choiceOrigin.part==='vegetables'&&item.amounts.some(amount=>amount.personId===personId));
+    assert.equal(garnish.recipe.lines.find(line=>line.foodId===skyr).quantity,50);
+  }
   const individualShopping=await listShoppingRequirements(pool,householdId,individualDate,individualDate);
   assert.equal(individualShopping.find(line=>line.foodId===egg).neededQuantity,4);
   const individualRaw=await rawShoppingRequirements(pool,householdId,individualDate,individualDate);

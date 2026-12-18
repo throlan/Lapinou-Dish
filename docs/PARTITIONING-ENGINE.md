@@ -40,3 +40,19 @@ reste de la refonte.
 Aucune migration de base de données ni recalcul automatique dans cette version.
 Retour à l'image précédente via Portainer et le registre des images immuables
 `docker/rollback-images.json`.
+
+## 0.19.5 — Accès au moteur depuis le calendrier
+Le bouton de recalcul active automatiquement l'aperçu serveur pour une recette
+éligible, même lorsque le repas a été créé avec les anciens services. Le même
+prédicat d'éligibilité est utilisé côté serveur et navigateur. L'aperçu affiche
+les ingrédients par convive et service ; il ne modifie les menus que lors de
+l'enregistrement explicite. Les recettes non éligibles gardent leur chemin historique.
+
+Les principales sources de protéines sont déterminées par les aliments : viande,
+poisson, œuf entier, tofu et alternatives végétales identifiées (tempeh, seitan,
+steak végétal, etc.). Une règle de portion contradictoire ne peut pas promouvoir
+du skyr ni une sauce dans ce groupe. Ces ingrédients restent comptabilisés dans
+la masse et les valeurs nutritionnelles. Les textes de préparation ne déterminent
+jamais le partitionnement et ne sont pas modifiés. Les autres voies de calcul,
+les rendements non exprimés en portions et les états de cuisson historiques
+restent à harmoniser avant un recalcul des menus futurs.

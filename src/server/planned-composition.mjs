@@ -6,7 +6,8 @@ import {effectiveServingCaps} from '../../web/meal-config.js';
 import {nestedPool} from './accounts.mjs';
 import {isAdultOn} from './daily-rebalance.mjs';
 import {readMealSettings} from './meal-settings.mjs';
-import {ingredientKind} from './serving-limits.mjs';
+import {ingredientKind, partitionIngredientClassification} from './serving-limits.mjs';
+import {supportsIndividualServices} from '../../web/individual-services.js';
 import {readServingCaps} from './serving-cap-settings.mjs';
 import {createRecipe, readRecipe, validateRecipeInput} from './recipes.mjs';
 import {loadRecipeGraph, recipeFraction, recipeWeight} from './recipe-ingredients.mjs';
@@ -24,9 +25,7 @@ export async function adaptPlannedItems(client, data) {
     const selected = await readRecipe(client,item.recipeId);
     const parentId = selected?.parentRecipeId ?? selected?.choiceOrigin?.adaptedFrom;
     const source = parentId ? await readRecipe(client,parentId) : selected;
-    const individual=source?.separateStarch&&source.yield.unitId==='portion'&&
-      source.lines.some(line=>['starch','vegetables'].includes(line.servingPart))&&
-      source.lines.every(line=>line.recipeId||['served_raw','already_cooked','cooked_from_raw'].includes(line.cookingState));
+    const individual=supportsIndividualServices(source);
     if (!source || source.recipeArchived || ['piece','slice'].includes(source.yield.unitId) || source.outputUnits.piece>0 || source.outputUnits.slice>0 ||
         source.choiceGroups.length || !individual && !source.lines.some(line=>Object.keys(line.portionRule??{}).length||line.foodPortionRule)) {
       items.push(item);
@@ -212,7 +211,6 @@ async function ingredientInputs(client,source,graph,individual=false) {
     const configuredRule=line.portionRule??{};
     const food=foods.get(line.foodId);
     const kind=food?ingredientKind(food,line.servingPart):null;
-    const inferredKind={eggs:'egg',vegetables:'vegetable'}[kind]??kind;
     const foodRule=food?.portion_rules?.[line.unitId]??{};
     let rule={
       ...(kind==='starch'?{behavior:'adjust-calories'}:kind==='vegetables'?{behavior:'adjust-weight'}:{}),
@@ -245,7 +243,7 @@ async function ingredientInputs(client,source,graph,individual=false) {
       }
     }
     result.push({id:index,unitId,originalQuantity,gramsPerUnit,kcalPerUnit,part:line.servingPart,
-      ingredientKind:rule.ingredientKind??inferredKind,primaryProtein:rule.primaryProtein??['meat','fish','tofu','eggs'].includes(kind),
+      ...partitionIngredientClassification(food,line.servingPart,rule),
       ingredient:{...rule,referenceId:rule.referenceIndex},
       cookingState:line.recipeId?'already_cooked':line.cookingState,
       ingredientCookingFactor:line.cookingFactor,foodCookingFactor:line.foodCookingFactor,

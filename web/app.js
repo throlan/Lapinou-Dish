@@ -1,3 +1,4 @@
+import {usesIndividualServicePreview} from './individual-services.js';
 import {homeBudgetShare,plannedMacro,itemMacro,fitsDayExtra,expandDayMealPortions,consumptionParts,consumptionSelections,homeConsumptionTotals,CONSUMPTION_NUTRIENTS,preparationStockLabel,createDayRecipePicker} from './day-meals.js';
 import {servedGramsPerUnit} from './main-dish-cap.js';
 import {effectiveNutritionProfile,renderNutritionGoals,monthlyReview} from './nutrition-goals.js';
@@ -2221,7 +2222,7 @@ function addRecipeLine(initial = null) {
   const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Rechercher un aliment'; search.autocomplete = 'off';
   const select = document.createElement('select'); select.setAttribute('aria-label', 'Aliment lié'); select.innerHTML = '<option value="">Choisir un aliment</option>';
   const changeMatch = document.createElement('button'); changeMatch.type = 'button'; changeMatch.className = 'text-button change-match hidden'; changeMatch.textContent = 'Changer l’aliment';
-  const editFood = document.createElement('button'); editFood.type = 'button'; editFood.className = 'text-button edit-food hidden'; editFood.textContent = 'Modifier les valeurs nutritionnelles';
+  const editFood = document.createElement('button'); editFood.type = 'button'; editFood.className = 'text-button edit-food hidden'; editFood.textContent = 'Fiche aliment';
   const incompleteTag = document.createElement('span'); incompleteTag.className = 'incomplete-tag hidden'; incompleteTag.textContent = 'Incomplet';
   incompleteTag.setAttribute('aria-label', 'Données nutritionnelles ou conversion à compléter');
   if (initial?.incomplete) incompleteTag.classList.remove('hidden');
@@ -2372,7 +2373,7 @@ function removeRecipeIngredient(row) {
 function ingredientPortionFields(rule={}) {
   const panel=document.createElement('details');
   panel.className='ingredient-portion-rule';
-  const summary=document.createElement('summary');summary.textContent='Portionnement';
+  const summary=document.createElement('summary');summary.textContent='Réglages avancés du portionnement';
   panel.append(summary);
   const control=(name,label,input)=>{
     input.dataset.portionRule=name;
@@ -2443,7 +2444,7 @@ function updateServingConfiguration() {
   status.classList.toggle('hidden',!split);
   const starchLines=$$('.serving-part-choice').filter(select=>select.value==='starch').length;
   status.textContent=starchLines ? `${starchLines} ingrédient(s) affecté(s) aux féculents. Les autres restent dans le plat.` : 'Choisis « Féculents » sur la ligne du riz, des pâtes ou des autres féculents dans les ingrédients ci-dessous. Cette affectation est nécessaire pour enregistrer deux parties.';
-  if(mode === 'three') status.textContent='Affecte chaque ingrédient à « Viande / protéines et sauce », « Légumes » ou « Féculents ». Les trois parties auront des quantités indépendantes dans le calendrier. Le poids cuit se règle dans la fiche aliment.';
+  if(mode === 'three') status.textContent='Choisis le service de chaque ingrédient.';
 }
 function currentPortioningSuggestion(){
   const form=$('#recipe-form');
@@ -5566,8 +5567,13 @@ $('#add-planned-item').addEventListener('click', () => {
   const items = currentFormAmounts(); items[Math.max(-1, ...Object.keys(items).map(Number)) + 1] = { recipeId: '', role:'main', categoryId:'main', amounts: {} }; renderPlannedItems(items);
 });
 $('#recalculate-portions').addEventListener('click', event => {
-  if($('#meal-form').elements.adaptComposition.checked) void saveMeal(event,{preview:true});
-  else renderPlannedItems(currentFormAmounts(),{autoSuggest:true,preserveSaved:true});
+  const form=$('#meal-form');
+  const items=currentFormAmounts();
+  if(!form.elements.isOccasion.checked&&usesIndividualServicePreview(items,state.recipes,form.elements.slot.value)){
+    form.elements.adaptComposition.checked=true;
+  }
+  if(form.elements.adaptComposition.checked) void saveMeal(event,{preview:true});
+  else renderPlannedItems(items,{autoSuggest:true,preserveSaved:true});
 });
 $('#close-meal-dialog').addEventListener('click', () => $('#meal-dialog').close());
 $('#cancel-meal').addEventListener('click', () => $('#meal-dialog').close());
@@ -5596,6 +5602,9 @@ function displayPortionWarnings(warnings=[],output=$('#calendar-portion-message'
     if(warning.code==='individual-energy-deficit'){
       const name=state.people.find(person=>person.id===warning.personId)?.displayName??'Convive';
       messages.add(`${name} · ${warning.recipeName} · ${format(warning.kcal)} kcal restantes`);
+    }else if(warning.code==='energy-target-exceeded'&&warning.personId){
+      const name=state.people.find(person=>person.id===warning.personId)?.displayName??'Convive';
+      messages.add(`${name} · ${warning.recipeName} · quantités fixes au-delà de la cible (${format(warning.kcal)} kcal)`);
     }else if(warning.code==='cooking-factor-conflict'){
       messages.add(`${warning.recipeName} · Le coefficient de la recette a été conservé malgré un écart avec la fiche aliment.`);
     }else if(warning.code==='profile-protected-or-target-missing'){
@@ -5609,25 +5618,36 @@ function displayPortionWarnings(warnings=[],output=$('#calendar-portion-message'
 function renderCompositionPreview(meal) {
   const panel=$('#meal-composition-preview');
   if(!panel)return;
-  const title=document.createElement('h4');title.textContent='Aperçu des portions et ingrédients';
-  const list=document.createElement('ul');
+  const title=document.createElement('h4');title.textContent='Portions calculées';
+  const notice=document.createElement('p');notice.textContent='Enregistre le repas pour appliquer cet aperçu.';
+  const people=new Map();
   for(const item of meal.items){
-    const row=document.createElement('li');
-    const amounts=item.amounts.map(({personId,quantity})=>{
-      const person=state.people.find(entry=>entry.id===personId)?.displayName??'Convive';
-      const kcal=item.recipe.nutrition.perYieldUnit.energyKcal;
-      return `${person} · ${formatQty(displayServingQuantity(item.recipe,quantity))} ${servingUnitLabel(servingUnit(item.recipe))}${kcal==null?'':' · '+format(quantity*kcal)+' kcal'}`;
-    });
-    row.textContent=item.recipe.name+' — '+amounts.join(' ; ');
-    if(item.recipe.choiceOrigin?.adaptedFrom){
-      const ingredients=document.createElement('small');
-      ingredients.textContent=item.recipe.lines.map(line=>`${line.foodName} · ${formatQty(line.quantity)} ${line.unitId}`).join(', ');
-      row.append(document.createElement('br'),ingredients);
+    const recipe=item.recipe;
+    const origin=recipe.choiceOrigin;
+    const part=origin?.part??recipe.servingPart??'main';
+    for(const {personId,quantity} of item.amounts){
+      if(!people.has(personId))people.set(personId,[]);
+      const row=document.createElement('li');
+      const kcal=recipe.nutrition.perYieldUnit.energyKcal;
+      const label=origin?.adaptedFrom?({main:'Plat principal',starch:'Féculents',vegetables:'Garniture'}[part]??recipe.name):recipe.name;
+      row.textContent=label+' · '+formatQty(displayServingQuantity(recipe,quantity))+' '+servingUnitLabel(servingUnit(recipe))+(kcal==null?'':' · '+format(quantity*kcal)+' kcal');
+      if(origin?.adaptedFrom&&recipe.yield.amount>0){
+        const ingredients=document.createElement('small');
+        const factor=quantity/recipe.yield.amount;
+        ingredients.textContent=recipe.lines.map(line=>`${line.foodName} : ${formatQty(line.quantity*factor)} ${servingUnitLabel(line.unitId)}`).join(' ; ');
+        row.append(document.createElement('br'),ingredients);
+      }
+      people.get(personId).push(row);
     }
-    list.append(row);
+  }
+  const blocks=[];
+  for(const [personId,rows] of people){
+    const heading=document.createElement('h5');heading.textContent=state.people.find(entry=>entry.id===personId)?.displayName??'Convive';
+    const list=document.createElement('ul');list.append(...rows);blocks.push(heading,list);
   }
   const warnings=document.createElement('p');displayPortionWarnings(meal.portionWarnings,warnings);
-  panel.replaceChildren(title,list,warnings);
+  panel.replaceChildren(title,notice,...blocks,warnings);
+  panel.scrollIntoView({block:'nearest'});
 }
 let lastCompositionPreview=null;
 async function saveMeal(event,{preview=false}={}) {
