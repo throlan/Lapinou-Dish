@@ -241,3 +241,29 @@ test('explicit recalculation of a saved legacy split meal uses raw mass, not the
  assert.deepEqual(Object.values(items[0].amounts).map(Number),[154,154,154,154]);
  assert.equal(savedMeal.items[0].amounts[0].quantity,200,'the persisted meal stays unchanged until the user saves');
 });
+
+test('recalculating a legacy mixed two-part meal replaces the distorted saved split, not the recipe',()=>{
+ const people=['a','b','c','d'].map((id,i)=>({id,energy:[1600,2000,2400,2200][i]}));
+ const parts=['main','starch'];
+ const recipes=parts.map((servingPart,index)=>({id:servingPart,parentRecipeId:'plate',servingPart,
+   yield:{amount:[2248.5,500][index],unitId:'g'},servingLoad:[{meat:400/2248.5,vegetables:1400/2248.5},{starch:1}][index],
+   nutrition:{perYieldUnit:{energyKcal:[.85,1.4][index],proteinG:.02}}}));
+ const parent={id:'plate',yield:{amount:4,unitId:'portion'},servingParts:recipes};
+ const caps=[400,500,600,600];
+ const context={...planner,effectiveServingCaps,servedGramsPerUnit,format:String,state:{recipes:[parent],people,commonProteinG:200,
+   servingCaps:Object.fromEntries(people.map((p,i)=>[p.id,{plateTotal:caps[i]}]))},
+   allPlanningRecipes:()=>[parent,...recipes],latestProfile:person=>({dailyEnergyKcal:person.energy})};
+ addIndividualMealItemRule(context);
+ runInNewContext(source.slice(start,end)+'\nglobalThis.calculate=applyAutomaticPortions;',context);
+ const items=recipes.map((recipe,i)=>({recipeId:recipe.id,role:i?'accompaniment':'main',amounts:Object.fromEntries(people.map((p,j)=>[p.id,String(i?30:caps[j]-30)]))}));
+ const savedMeal={items:items.map(item=>({...item,amounts:people.map(p=>({personId:p.id,quantity:Number(item.amounts[p.id])}))}))};
+ context.calculate(items,people.map(p=>p.id),{date:'2026-12-21',slot:'lunch',quiet:true,savedMeal});
+ for(const [i,p] of people.entries()){
+   const main=Number(items[0].amounts[p.id]), starch=Number(items[1].amounts[p.id]);
+   assert.ok(starch>=80);
+   assert.ok(main+starch<=caps[i]+1e-5);
+   assert.equal(savedMeal.items[1].amounts[i].quantity,30);
+ }
+ assert.equal(recipes[0].yield.amount,2248.5);
+ assert.equal(recipes[1].yield.amount,500);
+});

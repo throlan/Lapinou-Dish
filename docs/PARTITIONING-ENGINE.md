@@ -86,3 +86,7 @@ Aperçu sans écriture des conversions d'épices et d'herbes séchées :
 sudo docker exec lapinou-dish-app-1 node /app/scripts/audit-spice-units.mjs --preview
 ```
 Les propositions sont fondées sur les équivalences déjà présentes dans le catalogue et un écart maximal de 5 %. Aucune recette, variante, portion historique ou conversion manquante n'est écrite par cet outil.
+
+### Préparation mélangée et féculents séparés (0.19.9)
+
+Dans le chemin historique à deux services, le plat principal qui contient aussi des légumes ou des féculents n’est plus assimilé à une portion de protéine isolée. Le réglage commun de poids cru reste une limite de charge de viande, poisson ou tofu, sans imposer de multiplier toute la préparation pour l’atteindre. Le plafond de poids servi réduit les deux parties proportionnellement lorsque nécessaire, plutôt que de protéger le poids de toute la préparation mélangée. Les protéines réellement séparées et le mode à trois services conservent leurs règles. Les conflits de contraintes restent signalés. Aucun changement de recette, de menu enregistré, de stock, de conversion ou d’arrondi de production n’est effectué par cette version ; le recalcul est explicite.

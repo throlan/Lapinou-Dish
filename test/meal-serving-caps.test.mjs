@@ -124,3 +124,29 @@ test('legacy split meat service converts the configured raw grams to stored serv
  close(result.proposals[0].quantity*500/385,200);
  close(4*result.proposals[0].quantity*500/385,800);
 });
+
+test('two-part mixed main does not expand to the common raw protein setting or protect all its mass',()=>{
+  const parts=['main','starch'];
+  const plate=rows(parts,[{meat:400/2248.5,vegetables:1400/2248.5},{starch:1}],[.85,1.4]);
+  for(const [budget,plateTotal] of [[420,400],[650,500],[800,600]]){
+    const result=cappedMealPortions(plate,budget,undefined,{commonProteinG:200,plateTotal});
+    const [main,starch]=quantities(result);
+    assert.ok(main+starch<=plateTotal+1e-5);
+    assert.ok(main*400/2248.5<200);
+    assert.ok(starch>=80);
+    assert.equal(result.incompatibleConstraints,false);
+  }
+  assert.ok(plate.every(row=>!Object.hasOwn(row,'quantity')));
+});
+
+test('the total volume adjustment scales both parts of a mixed two-part meal',()=>{
+  const plate=rows(['main','starch'],[{meat:.2,vegetables:.6},{starch:1}],[1,1]);
+  const full=cappedMealPortions(plate,650,undefined,{commonProteinG:200});
+  const limited=cappedMealPortions(plate,650,undefined,{commonProteinG:200,plateTotal:500});
+  const [main,starch]=quantities(limited);
+  const [originalMain,originalStarch]=quantities(full);
+  close(main/originalMain,starch/originalStarch);
+  assert.ok(main<originalMain&&starch<originalStarch);
+  assert.ok(limited.volume.afterGrams<=500);
+  assert.equal(limited.incompatibleConstraints,false);
+});

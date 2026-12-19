@@ -1,4 +1,4 @@
-import {capMainDish} from './main-dish-cap.js';
+import {capMainDish, isMixedTwoPartMain} from './main-dish-cap.js';
 import {effectiveDatedEntry} from './profile-dates.js';
 import { DEFAULT_MEAL_RATIOS, DEFAULT_PLATE_RATIOS, validPlateRatios, effectiveServingCaps, servingCapLoads } from './meal-config.js';
 export const SLOT_RATIOS = DEFAULT_MEAL_RATIOS;
@@ -355,7 +355,7 @@ export function cappedMealPortions(proposals,budget,plateRatios=DEFAULT_PLATE_RA
     const main=members.find(row=>row.servingPart==='main')??members[0];
     const starch=members.find(row=>row.servingPart==='starch');
     const veg=members.find(row=>row.servingPart==='vegetables');
-    const fixed=hasFixedProtein(main)&&(mode==='three'||(mode==='separate'&&loads(main).proteinMass>0));
+    const fixed=hasFixedProtein(main)&&(mode==='three'||(mode==='separate'&&!isMixedTwoPartMain(main)&&loads(main).proteinMass>0));
     if(fixed){
       const maximum=Math.min(limit(main,true),sharedProteinLimit(main));
       put(main,fit(main,maximum,maximum));
