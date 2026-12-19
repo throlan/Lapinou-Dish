@@ -4,6 +4,14 @@ export function servedGramsPerUnit(recipe){
  const weight=Number(recipe?.servingWeightG),amount=Number(recipe?.yield?.amount);
  return weight>0&&amount>0?weight/amount:null;
 }
+// A two-part main containing vegetables or starch is a mixed preparation,
+// not an independently adjustable protein serving. A null load still denotes
+// an ingredient whose conversion is unknown.
+export function isMixedTwoPartMain(row){
+ const parts=row.plateParts;
+ return row.servingPart==='main'&&parts?.length===2&&parts.includes('starch')&&
+   ['vegetables','starch'].some(key=>Object.hasOwn(row.servingLoad??{},key)&&row.servingLoad[key]!==0);
+}
 export function capMainDish(input,maximum){
  const rows=input.map(row=>({...row})),warnings=[],conflicts=[];
  const parents=new Set(rows.filter(row=>row.role==='main'&&row.parentRecipeId).map(row=>row.parentRecipeId));
@@ -14,7 +22,7 @@ export function capMainDish(input,maximum){
  if(own.some(row=>row.quantity>0&&!(mass(row)>0))){warnings.push('Poids cuit inconnu : le plafond total du plat principal ne peut pas être vérifié.');return {proposals:rows,warnings,conflicts:['unknown-served-weight'],changed:false};}
  const beforeGrams=total();if(beforeGrams<=maximum+1e-5)return {proposals:rows,warnings,conflicts,changed:false,beforeGrams,afterGrams:beforeGrams};
  const splitParents=new Set(own.filter(row=>row.role==='accompaniment').map(row=>row.parentRecipeId));
- const fixed=own.filter(row=>row.parentRecipeId&&splitParents.has(row.parentRecipeId)&&row.role==='main'&&row.fixedProteinEligible!==false&&['meat','fish','tofu','eggs'].some(key=>row.servingLoad?.[key]>0));
+ const fixed=own.filter(row=>row.parentRecipeId&&splitParents.has(row.parentRecipeId)&&row.role==='main'&&row.fixedProteinEligible!==false&&!isMixedTwoPartMain(row)&&['meat','fish','tofu','eggs'].some(key=>row.servingLoad?.[key]>0));
  const fixedMass=fixed.reduce((sum,row)=>sum+(Number(row.quantity)||0)*mass(row),0);
  const proteinFillsPlate=fixedMass>=maximum;
  if(proteinFillsPlate){
@@ -32,7 +40,7 @@ export function capMainDish(input,maximum){
   row.quantity=Number(quantity.toFixed(5));
  }
  if(conflicts.includes('indivisible-serving-exceeds-volume'))warnings.push('Une portion entière dépasse la place disponible dans le plat : choisis une autre portion ou une autre recette.');
- if(own.some(row=>row.role==='main'&&!splitParents.has(row.parentRecipeId)&&['meat','fish','tofu','eggs'].some(key=>row.servingLoad?.[key]>0)))warnings.push('Plat mélangé : la quantité de viande, poisson, tofu ou œufs suit le poids servi.');
+ if(own.some(row=>row.role==='main'&&(!splitParents.has(row.parentRecipeId)||isMixedTwoPartMain(row))&&['meat','fish','tofu','eggs'].some(key=>row.servingLoad?.[key]>0)))warnings.push('Plat mélangé : la quantité de viande, poisson, tofu ou œufs suit le poids servi.');
  warnings.push('Plat principal limité au poids cuit total ; des calories peuvent rester disponibles pour un dessert ou une collation.');
  return {proposals:rows,warnings,conflicts,changed:true,beforeGrams,afterGrams:total()};
 }
