@@ -11,12 +11,12 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/style.css?v=0.18.14">
-    <link rel="stylesheet" href="/editorial.css?v=0.19.1"><link rel="stylesheet" href="/recipe-directory-refresh.css?v=0.7.0">
+    <link rel="stylesheet" href="/style.css?v=0.20.0">
+    <link rel="stylesheet" href="/editorial.css?v=0.19.1"><link rel="stylesheet" href="/recipe-directory-refresh.css?v=0.20.0">
       <link rel="stylesheet" href="/recipe-editor-dialog.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-choices.css?v=0.12.1">
       <link rel="stylesheet" href="/recipe-planning.css?v=0.12.1">
-      <link rel="stylesheet" href="/food-editor-dialog.css?v=0.19.9">
+      <link rel="stylesheet" href="/food-editor-dialog.css?v=0.20.0">
   </head>
   <body>
     <header class="topbar">
@@ -66,6 +66,7 @@
           <button type="button" role="tab" aria-selected="true" aria-controls="admin-panel-profiles" data-admin-tab="profiles">Profils</button>
           <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-meals" data-admin-tab="meals">Repas et kcal</button>
           <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-productions" data-admin-tab="productions">Productions</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-recipe-categories" data-admin-tab="recipe-categories">Catégories de recettes</button>
           <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-additions" data-admin-tab="additions">Ajouts individuels</button>
           <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-proteins" data-admin-tab="proteins">Protéines</button>
           <button type="button" role="tab" aria-selected="false" aria-controls="admin-panel-plates" data-admin-tab="plates">Assiettes</button>
@@ -112,12 +113,20 @@
           <p id="production-types-message" class="form-message" role="status"></p>
         </form>
         </section>
+        <section id="admin-panel-recipe-categories" class="admin-panel" role="tabpanel" tabindex="0" data-admin-panel="recipe-categories" hidden>
+        <h3>Catégories de recettes</h3>
+        <form id="recipe-catalog-form" class="card">
+          <div id="recipe-catalog-categories" class="recipe-catalog-categories"></div>
+          <div class="form-actions"><button type="button" class="secondary" id="recipe-catalog-add">+ Catégorie</button><button type="submit" class="primary">Enregistrer</button></div>
+          <p id="recipe-catalog-message" class="form-message" role="status"></p>
+        </form>
+        </section>
         <section id="admin-panel-additions" class="admin-panel" role="tabpanel" tabindex="0" data-admin-panel="additions" hidden>
         <h3>Ajouts individuels aux repas</h3>
         <form id="meal-additions-form" class="card">
-          <p class="muted">Définis les catégories proposées à chaque créneau. Chaque ajout est choisi et quantifié séparément pour chaque personne ; une quantité de 0 signifie « aucun ».</p>
+          <p class="muted">Choisis les ajouts disponibles par repas : individuel ou commun à la table.</p>
           <div id="meal-addition-categories" class="meal-addition-categories"></div>
-          <div class="form-actions"><button type="button" class="secondary" id="add-meal-category">+ Ajouter une catégorie</button><button type="submit" class="primary">Enregistrer les catégories</button></div>
+          <div class="form-actions"><button type="button" class="secondary" id="add-meal-category">+ Ajouter un ajout</button><button type="submit" class="primary">Enregistrer les ajouts</button></div>
           <p id="meal-additions-message" class="form-message" role="status"></p>
         </form>
         </section>
@@ -201,7 +210,8 @@
           <section id="recipe-filters-anchor" class="recipe-filters" aria-label="Filtrer les recettes">
             <div class="recipe-primary-filters">
               <label class="recipe-search">Rechercher<input id="recipe-search" type="search" placeholder="Nom de la recette…" autocomplete="off"></label>
-              <label>Type<select id="recipe-type-filters"></select></label>
+              <label>Catégorie<select id="recipe-type-filters"></select></label>
+              <label>Sous-catégorie<select id="recipe-subcategory-filters"></select></label>
               <label>Moment<select id="recipe-moment-filters"></select></label>
               <label>Relecture<select id="recipe-validation-filter"><option value="all">Toutes les recettes</option><option value="unvalidated">Non validées · à revoir</option><option value="validated">Validées</option></select></label>
             </div>
@@ -575,7 +585,7 @@
           <label>Nom de la recette<input name="name" required maxlength="200" placeholder="Ex. Muffins pomme-cannelle"></label>
           <label>Description<textarea name="description" rows="2" maxlength="5000" placeholder="Facultatif"></textarea></label>
           <div class="recipe-taxonomy">
-            <label>Type de préparation<select name="recipeType" id="recipe-type-select">
+            <div class="recipe-catalog-selects"><label>Catégorie<select name="catalogCategory" id="recipe-catalog-category" required></select></label><label>Sous-catégorie<select name="catalogSubcategory" id="recipe-catalog-subcategory"></select></label></div><label hidden>Type technique<select name="recipeType" id="recipe-type-select">
               <option value="dish">Plat</option><option value="salad">Salade</option><option value="sauce">Sauce</option><option value="beverage">Boisson</option><option value="accompaniment">Accompagnement</option><option value="dessert">Dessert</option>
             </select></label>
             <fieldset class="recipe-moments"><legend>Moments adaptés</legend>
@@ -605,6 +615,7 @@
           <input type="hidden" name="instructions"><div id="recipe-method-editor"></div><label class="recipe-validation-choice"><input type="checkbox" name="reviewValidated"> Recette validée<span class="hint">Repère de relecture. La recette reste entièrement modifiable.</span></label>
           </section>
           <section id="recipe-editor-panel-settings" role="tabpanel" aria-labelledby="recipe-editor-tab-settings" data-recipe-editor-panel="settings" hidden>
+          <label class="inline-check"><input type="checkbox" id="recipe-show-partition-exceptions"> Afficher les exceptions de portionnement des ingrédients</label>
           <label>Production à suivre (facultatif)<select name="productionType"><option value="none">Aucune</option><option value="batch_cooking">Batch cooking</option><option value="pasta">Pâtes</option><option value="pastry">Pâtisserie</option><option value="bread">Pain</option></select><span class="hint">Le type sert à classer les préparations. Le lot minimum se règle juste dessous, pour cette recette uniquement.</span></label>
           <fieldset class="recipe-production-minimum"><legend>Lot minimum pour cette recette</legend><p class="hint">Exemples : 1 pain entier (équivalence avec ses tranches), 24 bagels ou 36 pancakes. La liste de courses calcule les ingrédients nécessaires au lot.</p><div class="yield-row"><label>Minimum<input name="minimumProductionAmount" type="number" min="0" max="100000" step="any" value="0"></label><label>Unité<select name="minimumProductionUnitId"><option value="piece">pièce(s)</option><option value="slice">tranche(s)</option><option value="portion">portion(s)</option><option value="g">g</option><option value="ml">ml</option></select></label></div></fieldset>
           <details class="recipe-output-units"><summary>Utiliser cette recette à la pièce, à la tranche…</summary>
@@ -620,6 +631,6 @@
       </form>
     </dialog>
     <script type="module" src="/install-app.js?v=0.3.17"></script>
-    <script type="module" src="/app.js?v=0.19.9"></script>
+    <script type="module" src="/app.js?v=0.20.0"></script>
   </body>
 </html>

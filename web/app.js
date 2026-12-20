@@ -1,3 +1,4 @@
+import {defaultRecipeCategories,catalogCategories,recipeCatalogClass,recipeCatalogLabel,recipeCategoryRoles} from './recipe-categories.js';
 import {usesIndividualServicePreview} from './individual-services.js';
 import {homeBudgetShare,plannedMacro,itemMacro,fitsDayExtra,expandDayMealPortions,consumptionParts,consumptionSelections,homeConsumptionTotals,CONSUMPTION_NUTRIENTS,preparationStockLabel,createDayRecipePicker} from './day-meals.js';
 import {servedGramsPerUnit} from './main-dish-cap.js';
@@ -34,7 +35,7 @@ import { calendarMealTitle, calendarRecipeName, calendarRawProteinMass, recipeEn
 const api=createApiClient();
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { offset: 0, limit: 50, query: '', foodCategory: '', missingField: '', onlyIncomplete: false, total: 0, household: null, selectedFoodIds:new Set(), mealAdditions:[], productionTypes:[], productionTypesHouseholdId:null, debounce: null, editingRecipeId: null, editingFoodFromRecipe: false, editingFoodFromShopping: false, editingOrderLinkId: null, importingDraftId: null, generateImportedImage: false, people: [], recipes: [], plannedRecipeIds: [], plannedRecipeLookupError: null, preparations: [], calendarWeekStart: null, calendarMealId: null, calendarMeals: [], routines: [], ingredients: [], reserveOverview: null, calendarReserveOverview: null, proteinTargets: {}, mealOccasionEnergy: {}, openShoppingStores: new Set(), openShoppingProducts: new Set() };
+const state = { offset: 0, limit: 50, query: '', foodCategory: '', missingField: '', onlyIncomplete: false, total: 0, household: null, selectedFoodIds:new Set(), mealAdditions:[], recipeCatalogCategories:null, recipeCatalogHouseholdId:null, productionTypes:[], productionTypesHouseholdId:null, debounce: null, editingRecipeId: null, editingFoodFromRecipe: false, editingFoodFromShopping: false, editingOrderLinkId: null, importingDraftId: null, generateImportedImage: false, people: [], recipes: [], plannedRecipeIds: [], plannedRecipeLookupError: null, preparations: [], calendarWeekStart: null, calendarMealId: null, calendarMeals: [], routines: [], ingredients: [], reserveOverview: null, calendarReserveOverview: null, proteinTargets: {}, mealOccasionEnergy: {}, openShoppingStores: new Set(), openShoppingProducts: new Set() };
 const recipeEditorDialog=createRecipeEditorDialog(document);
 const foodEditorDialog=createFoodEditorDialog(document);
 const recipeMethodEditor=createRecipeMethodEditor(document.querySelector('#recipe-method-editor'),document.querySelector('#recipe-form'));
@@ -112,6 +113,7 @@ function setAdminTab(name){
   $$('.admin-tabs [data-admin-tab]').forEach(button=>{const selected=button.dataset.adminTab===name;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;});
   $$('[data-admin-panel]').forEach(panel=>{panel.hidden=panel.dataset.adminPanel!==name;});
   if(name==='catalogue')void loadCatalogueEstimates();
+  if(name==='recipe-categories')void refreshRecipeCatalog(true).catch(error=>showMessage($('#recipe-catalog-message'),'Catégories indisponibles : '+(error.body?.error??error.message)));
   if(name==='accounts')void accountUI.load().catch(error=>showMessage($('#account-management'),accountMessage(error)));
   if(name==='community')void accountUI.loadCommunity().catch(error=>showMessage($('#community-management'),accountMessage(error)));
 }
@@ -2202,7 +2204,7 @@ async function loadHouseholds(){
     const previousId=state.household?.id;
     state.household=households.find(h=>h.id===state.account?.householdId)??null;
     if(previousId!==state.household?.id){
-      state.ingredients=[];
+      state.ingredients=[];state.recipeCatalogCategories=null;state.recipeCatalogHouseholdId=null;
       ingredientSearch.value='';
       ingredientSearch.dispatchEvent(new Event('input'));
       $('#ingredient-stock-query').value='';
@@ -2378,7 +2380,8 @@ function removeRecipeIngredient(row) {
 function ingredientPortionFields(rule={}) {
   const panel=document.createElement('details');
   panel.className='ingredient-portion-rule';
-  const summary=document.createElement('summary');summary.textContent='Réglages avancés du portionnement';
+  const summary=document.createElement('summary');summary.textContent='Exception de portionnement';
+  panel.hidden=!Object.keys(rule??{}).length&&!document.getElementById?.('recipe-show-partition-exceptions')?.checked;
   panel.append(summary);
   const control=(name,label,input)=>{
     input.dataset.portionRule=name;
@@ -2400,6 +2403,7 @@ function ingredientPortionFields(rule={}) {
   for(const [name,options] of Object.entries(selects)){
     const input=document.createElement('select');
     options.forEach(([value,label])=>input.add(new Option(label,value)));
+    if(rule[name]!=null&&!options.some(([value])=>value===rule[name]))input.add(new Option(rule[name],rule[name]));
     input.value=rule[name]??'';
     control(name,name==='behavior'?'Comportement':'Type pour les arrondis',input);
   }
@@ -2409,9 +2413,10 @@ function ingredientPortionFields(rule={}) {
     const input=document.createElement('input');input.type='number';input.min=name==='referenceIndex'?'1':'0';
     input.step=name==='referenceIndex'?'1':'any';
     input.value=rule[name]==null?'':String(name==='referenceIndex'?rule[name]+1:rule[name]);
+    if(name==='roundingStep'&&Object.hasOwn(rule,name)&&rule[name]===null)input.dataset.explicitNull='true';
     control(name,label,input);
   }
-  const protein=document.createElement('input');protein.type='checkbox';protein.checked=rule.primaryProtein===true;
+  const protein=document.createElement('select');for(const [value,label] of [['','Automatique'],['true','Oui'],['false','Non']])protein.add(new Option(label,value));protein.value=rule.primaryProtein==null?'':String(rule.primaryProtein);
   control('primaryProtein','Source protéique principale',protein);
   return panel;
 }
@@ -2420,12 +2425,19 @@ function recipeLineInput(row) {
   const portionRule=Object.fromEntries($$('[data-portion-rule]',row).flatMap(input=>{
     const key=input.dataset.portionRule;
     if(input.type==='checkbox')return input.checked?[[key,true]]:[];
-    if(input.value==='')return [];
+    if(input.value==='')return input.dataset.explicitNull==='true'?[[key,null]]:[];
+    if(key==='primaryProtein')return [[key,input.value==='true']];
     return [[key,input.type==='number'?Number(input.value)-(key==='referenceIndex'?1:0):input.value]];
   }));
   return {...(row.querySelector('.ingredient-portion-rule')?{portionRule}:{}),...(component?{recipeId:component.value}:{foodId:$('select[aria-label="Aliment lié"]',row).value}),
     quantity:Number($('input[aria-label="Quantité"]',row).value),unitId:$('select[aria-label="Unité"]',row).value};
 }
+document.getElementById?.('recipe-show-partition-exceptions')?.addEventListener('change',event=>{
+  for(const panel of document.querySelectorAll('#recipe-lines .ingredient-portion-rule')){
+    const hasRule=[...panel.querySelectorAll('[data-portion-rule]')].some(input=>input.value!==''||input.dataset.explicitNull==='true');
+    panel.hidden=!event.target.checked&&!hasRule;
+  }
+});
 $('#add-recipe-line').addEventListener('click',()=>addRecipeIngredientLine());
 
 $('#add-line').addEventListener('click', addRecipeLine);
@@ -2551,7 +2563,7 @@ $('#recipe-form').addEventListener('submit', async (event) => {
   try {
     const path = state.editingRecipeId ? `/api/recipes/${state.editingRecipeId}` : '/api/recipes';
     const method = state.editingRecipeId ? 'PUT' : 'POST';
-    const { recipe } = await api(path, { method, body: JSON.stringify({ name: form.elements.name.value, description: form.elements.description.value, productionType: form.elements.productionType.value, minimumProductionAmount:Number(form.elements.minimumProductionAmount.value||0),minimumProductionUnitId:form.elements.minimumProductionUnitId.value, recipeType: form.elements.recipeType.value, mealMoments: [...form.querySelectorAll('input[name="mealMoments"]:checked')].map((input) => input.value), instructions: form.elements.instructions.value,steps:recipeMethodEditor.steps(),cooking:recipeMethodEditor.cooking(),reviewValidated:form.elements.reviewValidated.checked,ratingEnabled:form.elements.ratingEnabled.checked, sourceUrl: form.elements.sourceUrl.value || null, householdId: state.household.id, yield: { amount: Number(form.elements.yieldAmount.value), unitId: form.elements.yieldUnit.value }, outputUnits:Object.fromEntries(['piece','slice','portion','g','ml'].flatMap(unit=>{const value=form.elements['output_'+unit]?.value;return value?[[unit,Number(unit===form.elements.yieldUnit.value?form.elements.yieldAmount.value:value)]]:[];})), ...servingOptions,choiceGroups:recipeChoices.serialize(Array.from(document.querySelectorAll('#recipe-lines > .recipe-line'))), lines }) });
+    const { recipe } = await api(path, { method, body: JSON.stringify({ name: form.elements.name.value, description: form.elements.description.value, productionType: form.elements.productionType.value, minimumProductionAmount:Number(form.elements.minimumProductionAmount.value||0),minimumProductionUnitId:form.elements.minimumProductionUnitId.value, recipeType: form.elements.recipeType.value, catalogClassification:{categoryId:form.elements.catalogCategory.value,subcategoryId:form.elements.catalogSubcategory.value||null}, mealMoments: [...form.querySelectorAll('input[name="mealMoments"]:checked')].map((input) => input.value), instructions: form.elements.instructions.value,steps:recipeMethodEditor.steps(),cooking:recipeMethodEditor.cooking(),reviewValidated:form.elements.reviewValidated.checked,ratingEnabled:form.elements.ratingEnabled.checked, sourceUrl: form.elements.sourceUrl.value || null, householdId: state.household.id, yield: { amount: Number(form.elements.yieldAmount.value), unitId: form.elements.yieldUnit.value }, outputUnits:Object.fromEntries(['piece','slice','portion','g','ml'].flatMap(unit=>{const value=form.elements['output_'+unit]?.value;return value?[[unit,Number(unit===form.elements.yieldUnit.value?form.elements.yieldAmount.value:value)]]:[];})), ...servingOptions,choiceGroups:recipeChoices.serialize(Array.from(document.querySelectorAll('#recipe-lines > .recipe-line'))), lines }) });
     const generateImage=state.generateImportedImage;state.generateImportedImage=false;
     if (state.importingDraftId) {
       await api(`/api/recipe-imports/${state.importingDraftId}/converted`, { method: 'POST', body: JSON.stringify({ householdId: state.household.id }) });
@@ -2602,11 +2614,13 @@ $('#recipe-form').addEventListener('submit', async (event) => {
 
 async function openRecipeEditor(id = null, duplicate = false) {
   await refreshProductionTypes();
+  try{await refreshRecipeCatalog();}catch(error){showMessage($('#recipe-list-message'),'Classement indisponible : '+(error.body?.error??error.message));return;}
   $('#portioning-suggestion-status')?.replaceChildren();
   const applySuggestion=$('#apply-portioning-suggestion');if(applySuggestion)applySuggestion.hidden=true;
   const form = $('#recipe-form');
   $('#recipe-import-source')?.remove();
   form.reset();form.elements.ratingEnabled.checked=true;recipeMethodEditor.load();
+  setRecipeCatalogEditor({recipeType:'dish'});
   populateProductionTypeSelect(form.elements.productionType,'none');
   $('#recipe-lines').replaceChildren();
   $('#recipe-message').textContent = '';
@@ -2630,6 +2644,7 @@ async function openRecipeEditor(id = null, duplicate = false) {
       form.elements.description.value = recipe.description ?? '';
       if(recipe.recipeType && form.elements.recipeType.options && ![...form.elements.recipeType.options].some(option=>option.value===recipe.recipeType))form.elements.recipeType.add(new Option(state.mealAdditions.find(item=>item.recipeType===recipe.recipeType)?.label??recipe.recipeType,recipe.recipeType));
       form.elements.recipeType.value = recipe.recipeType ?? 'dish';
+      setRecipeCatalogEditor(recipe);
       for (const checkbox of form.querySelectorAll('input[name="mealMoments"]')) checkbox.checked = (recipe.mealMoments ?? []).includes(checkbox.value);
       populateProductionTypeSelect(form.elements.productionType,recipe.productionType ?? 'none');
       form.elements.sourceUrl.value = recipe.sourceUrl ?? '';
@@ -2656,18 +2671,91 @@ async function openRecipeEditor(id = null, duplicate = false) {
   recipeEditorDialog.open();
 }
 
+function currentRecipeCatalog(){
+  return state.recipeCatalogHouseholdId===state.household?.id&&state.recipeCatalogCategories ? state.recipeCatalogCategories : catalogCategories(defaultRecipeCategories,state.mealAdditions??[],[]);
+}
+async function refreshRecipeCatalog(showEditor=false){
+  const id=state.household?.id;if(!id)return;
+  if(state.recipeCatalogHouseholdId!==id||showEditor){
+    const result=await api('/api/recipe-categories?householdId='+encodeURIComponent(id));
+    if(state.household?.id!==id)return;
+    state.recipeCatalogCategories=result.categories;state.recipeCatalogHouseholdId=id;
+  }
+  if(showEditor)renderRecipeCatalogAdmin(structuredClone(currentRecipeCatalog()));
+}
+function setRecipeCatalogEditor(recipe){
+  const form=$('#recipe-form'),categories=currentRecipeCatalog(),classification=recipeCatalogClass(recipe,categories);
+  const categorySelect=form.elements.catalogCategory;
+  categorySelect.replaceChildren(...categories.map(c=>new Option(c.label,c.id)));
+  categorySelect.value=classification.categoryId;
+  if(!categorySelect.value)categorySelect.value=categories[0]?.id??'';
+  setRecipeCatalogSubcategory(classification.subcategoryId);
+}
+function setRecipeCatalogSubcategory(subcategoryId=null,notify=false){
+  const form=$('#recipe-form'),c=currentRecipeCatalog().find(c=>c.id===form.elements.catalogCategory.value);
+  const select=form.elements.catalogSubcategory;
+  select.replaceChildren(new Option('Aucune',''),...(c?.subcategories??[]).map(s=>new Option(s.label,s.id)));
+  select.value=subcategoryId??'';select.disabled=!c?.subcategories.length;
+  if(!c)return;
+  const type=form.elements.recipeType;
+  if(![...type.options].some(o=>o.value===c.recipeType))type.add(new Option(c.label,c.recipeType));
+  const changed=type.value!==c.recipeType;type.value=c.recipeType;
+  if(changed&&notify)type.dispatchEvent(new Event('change'));
+}
+$('#recipe-catalog-category').addEventListener('change',()=>setRecipeCatalogSubcategory(null,true));
+let recipeCatalogDraft=[];
+function renderRecipeCatalogAdmin(draft){
+  recipeCatalogDraft=draft;
+  const root=$('#recipe-catalog-categories');root.replaceChildren();
+  const button=(label,action,style='secondary')=>{const b=document.createElement('button');b.type='button';b.className=style;b.textContent=label;b.addEventListener('click',action);return b;};
+  const field=(label,value,onInput)=>{const container=document.createElement('label'),input=document.createElement('input');container.textContent=label;input.required=true;input.maxLength=60;input.value=value;input.addEventListener('input',()=>onInput(input.value));container.append(input);return container;};
+  for(const c of draft){
+    const row=document.createElement('section');row.className='recipe-catalog-row';
+    const head=document.createElement('div');head.className='recipe-catalog-head';
+    const roleLabel=document.createElement('label'),role=document.createElement('select');roleLabel.textContent='Utilisation dans le repas';
+    for(const [key,label] of Object.entries(recipeCategoryRoles))role.add(new Option(label,key));
+    if(!Object.hasOwn(recipeCategoryRoles,c.recipeType))role.add(new Option(c.label,c.recipeType));
+    role.value=c.recipeType;
+    role.disabled=currentRecipeCatalog().some(existing=>existing.id===c.id);
+    role.addEventListener('change',()=>{c.recipeType=role.value;renderRecipeCatalogAdmin(draft);});roleLabel.append(role);
+    head.append(field('Catégorie',c.label,value=>{c.label=value;}),roleLabel,button('Supprimer',()=>{renderRecipeCatalogAdmin(draft.filter(item=>item!==c));},'secondary danger-button'));row.append(head);
+    for(const sub of c.subcategories){
+      const line=document.createElement('div');line.className='recipe-catalog-sub';
+      const move=document.createElement('select');move.setAttribute('aria-label','Déplacer '+sub.label);move.add(new Option('Déplacer vers…',''));
+      for(const other of draft.filter(other=>other!==c&&other.recipeType===c.recipeType))move.add(new Option(other.label,other.id));
+      move.disabled=move.options.length===1;
+      move.addEventListener('change',()=>{const target=draft.find(item=>item.id===move.value);if(!target)return;c.subcategories=c.subcategories.filter(item=>item!==sub);target.subcategories.push(sub);renderRecipeCatalogAdmin(draft);});
+      line.append(field('Sous-catégorie',sub.label,value=>{sub.label=value;}),move,button('Supprimer',()=>{c.subcategories=c.subcategories.filter(item=>item!==sub);renderRecipeCatalogAdmin(draft);},'secondary danger-button'));row.append(line);
+    }
+    row.append(button('+ Sous-catégorie',()=>{c.subcategories.push({id:'sub-'+crypto.randomUUID(),label:''});renderRecipeCatalogAdmin(draft);},'text-button'));
+    root.append(row);
+  }
+}
+$('#recipe-catalog-add').addEventListener('click',()=>renderRecipeCatalogAdmin([...recipeCatalogDraft,{id:'cat-'+crypto.randomUUID(),label:'',recipeType:'dish',subcategories:[]}]));
+$('#recipe-catalog-form').addEventListener('submit',async event=>{
+  event.preventDefault();const form=event.currentTarget,message=$('#recipe-catalog-message'),id=state.household?.id;if(!id||!form.reportValidity())return;
+  const button=$('button[type="submit"]',form);button.disabled=true;
+  try{
+    const result=await api('/api/recipe-categories',{method:'PUT',body:JSON.stringify({householdId:id,categories:recipeCatalogDraft})});
+    if(state.household?.id!==id)return;
+    state.recipeCatalogCategories=result.categories;state.recipeCatalogHouseholdId=id;
+    renderRecipeCatalogAdmin(structuredClone(result.categories));
+    await refreshRecipes();renderFilteredRecipes();showMessage(message,'Classement enregistré.',true);
+  }catch(error){showMessage(message,error.body?.error==='recipe-category-in-use'?'Catégorie utilisée par « '+(error.body.recipeName??'une recette')+' ». Reclasse cette recette avant de supprimer la catégorie.':'Enregistrement impossible : '+(error.body?.error??error.message));}
+  finally{button.disabled=false;}
+});
 const recipeFilterChoices={
   type:[['','Tous'],['dish','Plat'],['salad','Salade'],['sauce','Sauce'],['beverage','Boisson'],['accompaniment','Accompagnement'],['dessert','Dessert']],
   moment:[['','Tous'],['breakfast','Petit-déjeuner'],['lunch','Déjeuner'],['snack','Collation'],['dinner','Dîner'],['untagged','Sans tag']],
 };
-const recipeFilters={type:'',moment:'',service:'',stockTracking:'',query:'',missing:'',validation:'all',page:1};
+const recipeFilters={type:'',subcategory:'',moment:'',service:'',stockTracking:'',query:'',missing:'',validation:'all',page:1};
 let recipeDisplay=recipeDisplayPreferences();
 async function showRecipeCard(recipeId,recipeName=null){
   if(recipeEditorDialog.isOpen()){openCookingSheet(recipeId,undefined,undefined,undefined,'free');return;}
   const recipe=recipeCardForSource(state.recipes,recipeId) ?? (recipeName?{id:recipeId,name:recipeName}:null);
   if(recipe?.choiceInstance){openCookingSheet(recipe.id,undefined,undefined,undefined,'free');return;}
   if(!recipe)return;
-  recipeFilters.type='';recipeFilters.moment='';recipeFilters.service='';recipeFilters.stockTracking='';recipeFilters.missing='';recipeFilters.validation='all';recipeFilters.query=recipe.name;recipeFilters.page=1;
+  recipeFilters.type='';recipeFilters.subcategory='';recipeFilters.moment='';recipeFilters.service='';recipeFilters.stockTracking='';recipeFilters.missing='';recipeFilters.validation='all';recipeFilters.query=recipe.name;recipeFilters.page=1;
   $('#recipe-search').value=recipe.name;
   $('#recipe-missing-filter').value='';
   await setView('recipes');
@@ -2916,18 +3004,24 @@ $('#cook-form')?.addEventListener('submit',async event=>{
 });
 try{
   const saved=JSON.parse(localStorage.getItem('lapinou-recipe-filters')??'{}');
-  for(const key of ['type','moment'])if(recipeFilterChoices[key].some(([value])=>value===saved[key]))recipeFilters[key]=saved[key];
+  if(typeof saved.type==='string')recipeFilters.type=saved.type;
+  if(typeof saved.subcategory==='string')recipeFilters.subcategory=saved.subcategory;
+  if(recipeFilterChoices.moment.some(([value])=>value===saved.moment))recipeFilters.moment=saved.moment;
   if(saved.service==='original'||Object.hasOwn(recipePortioningLabels,saved.service))recipeFilters.service=saved.service;
   if(saved.stockTracking==='none')recipeFilters.stockTracking=saved.stockTracking;
   recipeDisplay=recipeDisplayPreferences(JSON.parse(localStorage.getItem('lapinou-recipe-display')??'{}'));
 }catch{}
 function filteredRecipeRows() {
   const current=state.recipes.filter(recipe=>!recipe.recipeArchived&&!recipe.choiceInstance);
-  return recipeReviews.filterRecipes(filterRecipeDirectory(current,{...recipeFilters,plannedRecipeIds:state.plannedRecipeIds}));
+  return recipeReviews.filterRecipes(filterRecipeDirectory(current,{...recipeFilters,type:'',category:recipeFilters.type,categories:currentRecipeCatalog(),plannedRecipeIds:state.plannedRecipeIds}));
 }
 
 function renderFilteredRecipes(){
   const currentRecipes=state.recipes.filter(recipe=>!recipe.recipeArchived&&!recipe.choiceInstance);
+  const categories=currentRecipeCatalog();
+  if(state.recipeCatalogHouseholdId===state.household?.id&&!categories.some(c=>c.id===recipeFilters.type)){recipeFilters.type='';recipeFilters.subcategory='';}
+  const selectedCategory=categories.find(c=>c.id===recipeFilters.type);
+  if(!selectedCategory?.subcategories.some(s=>s.id===recipeFilters.subcategory))recipeFilters.subcategory='';
   const recipes=filteredRecipeRows();
   const bulkButton=$('#open-bulk-portioning');
   if(bulkButton)bulkButton.hidden=!recipes.length||!(state.account?.role==='manager'||state.account?.applicationAdmin);
@@ -2939,13 +3033,9 @@ function renderFilteredRecipes(){
   $('#recipe-columns').value=String(recipeDisplay.columns);$('#recipe-per-page').value=String(recipeDisplay.perPage);
   $('#recipe-service-filter').value=recipeFilters.service;
   $('#recipe-stock-tracking-filter').value=recipeFilters.stockTracking;
-  const typeChoices=[...recipeFilterChoices.type];
-  for(const addition of state.mealAdditions)if(!typeChoices.some(([type])=>type===addition.recipeType))typeChoices.push([addition.recipeType,addition.label]);
-  const recipeTypeSelect=$('#recipe-type-select');
-  if(recipeTypeSelect){
-    for(const option of [...recipeTypeSelect.options])if(!recipeFilterChoices.type.some(([type])=>type===option.value))option.remove();
-    for(const addition of state.mealAdditions){let option=[...recipeTypeSelect.options].find(entry=>entry.value===addition.recipeType);if(!option){option=new Option(addition.label,addition.recipeType);recipeTypeSelect.add(option);}else if(!recipeFilterChoices.type.some(([type])=>type===option.value))option.textContent=addition.label;}
-  }
+  const typeChoices=[['','Toutes'],...categories.map(c=>[c.id,c.label])];
+  const subcategoryChoices=[['','Toutes'],...(selectedCategory?.subcategories??[]).map(s=>[s.id,s.label])];
+  $('#recipe-subcategory-filters').disabled=!selectedCategory?.subcategories.length;
   const pages=Math.max(1,Math.ceil(recipes.length/recipesPerPage));
   recipeFilters.page=Math.min(recipeFilters.page,pages);
   const start=(recipeFilters.page-1)*recipesPerPage;
@@ -2961,33 +3051,33 @@ function renderFilteredRecipes(){
       button.addEventListener('click',()=>{recipeFilters.page=page;renderFilteredRecipes();$('#recipe-filters-anchor').scrollIntoView({block:'start'});});pagination.append(button);
     }
   }
-  for(const key of ['type','moment']){
-    const choices=key==='type'?typeChoices:recipeFilterChoices[key];
+  for(const key of ['type','subcategory','moment']){
+    const choices=key==='type'?typeChoices:key==='subcategory'?subcategoryChoices:recipeFilterChoices[key];
     const root=$('#recipe-'+key+'-filters');root.replaceChildren(...choices.map(([value,label])=>new Option(label,value)));root.value=recipeFilters[key];
   }
   renderActiveRecipeFilters();
   $('#recipe-missing-filter').value=recipeFilters.missing;$('#recipe-validation-filter').value=recipeFilters.validation;
 }
 function persistRecipeFilters(){
- try{localStorage.setItem('lapinou-recipe-filters',JSON.stringify({type:recipeFilters.type,moment:recipeFilters.moment,service:recipeFilters.service,stockTracking:recipeFilters.stockTracking}));localStorage.setItem('lapinou-recipe-validation',recipeFilters.validation);}catch{}
+ try{localStorage.setItem('lapinou-recipe-filters',JSON.stringify({type:recipeFilters.type,subcategory:recipeFilters.subcategory,moment:recipeFilters.moment,service:recipeFilters.service,stockTracking:recipeFilters.stockTracking}));localStorage.setItem('lapinou-recipe-validation',recipeFilters.validation);}catch{}
 }
 function renderActiveRecipeFilters(){
  const root=$('#recipe-active-filters');root.replaceChildren();let advanced=0;
- const controls={type:'#recipe-type-filters',moment:'#recipe-moment-filters',validation:'#recipe-validation-filter',service:'#recipe-service-filter',missing:'#recipe-missing-filter',stockTracking:'#recipe-stock-tracking-filter'};
- const labels={type:'Type',moment:'Moment',validation:'Relecture',service:'Service',missing:'À compléter',stockTracking:'Suivi en stock'};
+ const controls={type:'#recipe-type-filters',subcategory:'#recipe-subcategory-filters',moment:'#recipe-moment-filters',validation:'#recipe-validation-filter',service:'#recipe-service-filter',missing:'#recipe-missing-filter',stockTracking:'#recipe-stock-tracking-filter'};
+ const labels={type:'Catégorie',subcategory:'Sous-catégorie',moment:'Moment',validation:'Relecture',service:'Service',missing:'À compléter',stockTracking:'Suivi en stock'};
  function chip(text,clear){const button=document.createElement('button');button.type='button';button.className='recipe-filter-chip';button.textContent=text+' ×';button.setAttribute('aria-label','Effacer le filtre '+text);button.addEventListener('click',()=>{clear();recipeFilters.page=1;persistRecipeFilters();renderFilteredRecipes();});root.append(button);}
  if(recipeFilters.query)chip('Recherche : '+recipeFilters.query,()=>{recipeFilters.query='';$('#recipe-search').value='';});
  for(const [key,selector] of Object.entries(controls)){
   const value=recipeFilters[key];if(!value||value==='all')continue;
   const control=$(selector),label=[...control.options].find(o=>o.value===value)?.textContent??value;
   if(['service','missing','stockTracking'].includes(key))advanced++;
-  chip(labels[key]+' : '+label,()=>{recipeFilters[key]=key==='validation'?'all':'';});
+  chip(labels[key]+' : '+label,()=>{recipeFilters[key]=key==='validation'?'all':'';if(key==='type')recipeFilters.subcategory='';});
  }
  const ratings=$('#recipe-rating-filter');if(ratings?.value&&ratings.value!=='all'){advanced++;chip('Avis : '+ratings.selectedOptions[0].textContent,()=>{ratings.value='all';ratings.dispatchEvent(new Event('change'));});}
  $('#recipe-advanced-count').textContent=advanced?'('+advanced+')':'';
- if(root.children.length){const clear=document.createElement('button');clear.type='button';clear.className='text-button';clear.textContent='Tout effacer';clear.addEventListener('click',()=>{for(const key of ['type','moment','query','missing','service','stockTracking'])recipeFilters[key]='';recipeFilters.validation='all';recipeFilters.page=1;$('#recipe-search').value='';if(ratings){ratings.value='all';ratings.dispatchEvent(new Event('change'));}persistRecipeFilters();renderFilteredRecipes();});root.append(clear);}
+ if(root.children.length){const clear=document.createElement('button');clear.type='button';clear.className='text-button';clear.textContent='Tout effacer';clear.addEventListener('click',()=>{for(const key of ['type','subcategory','moment','query','missing','service','stockTracking'])recipeFilters[key]='';recipeFilters.validation='all';recipeFilters.page=1;$('#recipe-search').value='';if(ratings){ratings.value='all';ratings.dispatchEvent(new Event('change'));}persistRecipeFilters();renderFilteredRecipes();});root.append(clear);}
 }
-for(const key of ['type','moment'])$('#recipe-'+key+'-filters').addEventListener('change',event=>{recipeFilters[key]=event.target.value;recipeFilters.page=1;persistRecipeFilters();renderFilteredRecipes();});
+for(const key of ['type','subcategory','moment'])$('#recipe-'+key+'-filters').addEventListener('change',event=>{recipeFilters[key]=event.target.value;if(key==='type')recipeFilters.subcategory='';recipeFilters.page=1;persistRecipeFilters();renderFilteredRecipes();});
 
 function saveRecipeDisplay(){try{localStorage.setItem('lapinou-recipe-display',JSON.stringify(recipeDisplay));}catch{}renderFilteredRecipes();}
 for(const view of ['grid','list'])$('#recipe-view-'+view)?.addEventListener('click',()=>{recipeDisplay.view=view;saveRecipeDisplay();});
@@ -3015,6 +3105,7 @@ async function dorefreshRecipes(sequence) {
   const populated=list.querySelector('.recipe-card');if(!populated)list.innerHTML = '<p class="empty">Chargement des recettes…</p>';
   try {
     await refreshProductionTypes();
+    await refreshRecipeCatalog();
     const today=localDateValue(),monthStart=`${today.slice(0,7)}-01`;
     const [{ recipes }, plannedLookup] = await Promise.all([
       api(`/api/recipes?householdId=${encodeURIComponent(state.household.id)}`),
@@ -3282,7 +3373,7 @@ function recipeCard(recipe) {
   visual.append(recipeImageElement(recipe,'recipe-list-photo'));
   const identity=document.createElement('div');identity.className='recipe-row-identity';
   const title=document.createElement('h3');title.textContent=recipe.name;
-  const categoryLabel=typeof state!=='undefined'?state.mealAdditions?.find(item=>item.recipeType===recipe.recipeType)?.label:null;
+  const categoryLabel=typeof currentRecipeCatalog==='function'?recipeCatalogLabel(recipe,currentRecipeCatalog()):typeof state!=='undefined'?state.mealAdditions?.find(item=>item.recipeType===recipe.recipeType)?.label:null;
   const subtitle=document.createElement('p');subtitle.textContent=`${categoryLabel??recipeTypeLabel(recipe.recipeType)} · ${format(recipe.yield.amount)} ${{portion:recipe.yield.amount===1?'portion':'portions',piece:recipe.yield.amount===1?'pièce':'pièces',slice:recipe.yield.amount===1?'tranche':'tranches'}[recipe.yield.unitId]??recipe.yield.unitId} · ${recipe.lines.length} ingrédient${recipe.lines.length===1?'':'s'}`;
   if(recipe.choiceGroups?.length){const choices=document.createElement('p');choices.className='recipe-choice-count';choices.textContent=recipe.choiceGroups.map(g=>g.label).join(' · ')+' · choix personnalisables';const compare=document.createElement('button');compare.type='button';compare.className='text-button recipe-variant-nutrition';compare.textContent='Apports selon les choix';compare.setAttribute('aria-label','Apports selon les choix de '+recipe.name);compare.addEventListener('click',()=>recipeChoices.compare(recipe));identity.append(choices,compare);}
   const serviceDescription=document.createElement('p');serviceDescription.className='recipe-service-label';serviceDescription.textContent=recipePortioningLabels[recipePortioningMode(recipe)];
@@ -3546,52 +3637,50 @@ function renderMealAdditionCategories(additions=state.mealAdditions){
   const root=$('#meal-addition-categories');root.replaceChildren();
   for(const addition of additions){
     const row=document.createElement('fieldset');row.className='meal-addition-row';row.dataset.id=addition.id;
-    const legend=document.createElement('legend');legend.textContent=addition.label;row.append(legend);
     const head=document.createElement('div');head.className='meal-addition-fields';
-    const label=document.createElement('label');label.textContent='Nom de la catégorie';const name=document.createElement('input');name.required=true;name.maxLength=60;name.value=addition.label;name.dataset.categoryName='true';label.append(name);
-    const typeLabel=document.createElement('label');typeLabel.textContent='Type de recettes';const type=document.createElement('select');type.dataset.recipeType='true';for(const [value,text] of ADDITION_RECIPE_TYPES)type.add(new Option(text,value));if(!ADDITION_RECIPE_TYPES.some(([value])=>value===addition.recipeType))type.add(new Option(addition.label,addition.recipeType));type.value=addition.recipeType;typeLabel.append(type);
+    const nameBox=document.createElement('div');nameBox.className='meal-addition-name';
+    const title=document.createElement('strong');title.textContent=addition.label;
+    const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Modifier';details.append(summary);
+    const label=document.createElement('label');label.textContent='Nom affiché';const name=document.createElement('input');name.required=true;name.maxLength=60;name.value=addition.label;name.dataset.categoryName='true';label.append(name);details.append(label);
+    const typeLabel=document.createElement('label');typeLabel.textContent='Recettes proposées';const type=document.createElement('select');type.dataset.recipeType='true';
+    for(const [value,text] of ADDITION_RECIPE_TYPES)type.add(new Option(text,value));
+    for(const c of currentRecipeCatalog())if(![...type.options].some(o=>o.value===c.recipeType)&&c.recipeType.startsWith('custom-'))type.add(new Option(c.label,c.recipeType));
+    if(![...type.options].some(o=>o.value===addition.recipeType))type.add(new Option(addition.label,addition.recipeType));type.value=addition.recipeType;typeLabel.append(type);details.append(typeLabel);
     const role=document.createElement('input');role.type='hidden';role.dataset.categoryRole='true';role.value=addition.role??roleForRecipeType(addition.recipeType);
+    type.addEventListener('change',()=>{if(!type.value.startsWith('custom-'))role.value=roleForRecipeType(type.value);else role.value=state.mealAdditions.find(a=>a.recipeType===type.value)?.role??'dessert';});
+    name.addEventListener('input',()=>{title.textContent=name.value.trim()||'Nouvel ajout';});
+    details.open=addition.label==='Nouvel ajout';nameBox.append(title,details,role);head.append(nameBox);
+    for(const slot of dashboardSlots){
+      const label=document.createElement('label');label.textContent=MEAL_LABELS[slot];
+      const select=document.createElement('select');select.dataset.additionSlot=slot;
+      for(const [value,text] of [['','Non'],['individual','Individuel'],['shared','Commun']])select.add(new Option(text,value));
+      select.value=(addition.sharedSlots??[]).includes(slot)?'shared':addition.slots.includes(slot)?'individual':'';label.append(select);head.append(label);
+    }
     const remove=document.createElement('button');remove.type='button';remove.className='secondary danger-button';remove.textContent='Supprimer';remove.addEventListener('click',()=>row.remove());
-    head.append(label,typeLabel,role,remove);row.append(head);
-    const slots=document.createElement('div');slots.className='meal-addition-slots meal-addition-available-slots';const caption=document.createElement('strong');caption.textContent='Créneaux proposés';slots.append(caption);
-    for(const slot of dashboardSlots){const choice=document.createElement('label');const check=document.createElement('input');check.type='checkbox';check.value=slot;check.checked=addition.slots.includes(slot);choice.append(check,document.createTextNode(MEAL_LABELS[slot]));slots.append(choice);}
-    row.append(slots);
-    const shared=document.createElement('div');shared.className='meal-addition-slots meal-addition-shared-slots';const sharedCaption=document.createElement('strong');sharedCaption.textContent='Commun au repas';shared.append(sharedCaption);
-    for(const slot of dashboardSlots){const choice=document.createElement('label');const check=document.createElement('input');check.type='checkbox';check.value=slot;check.checked=(addition.sharedSlots??[]).includes(slot);choice.append(check,document.createTextNode(MEAL_LABELS[slot]));shared.append(choice);}
-    row.append(shared);
-    $$('.meal-addition-available-slots input',row).forEach(check=>check.addEventListener('change',()=>{if(!check.checked){const sharedCheck=$$('.meal-addition-shared-slots input',row).find(input=>input.value===check.value);if(sharedCheck)sharedCheck.checked=false;}}));
-    name.addEventListener('input',()=>{legend.textContent=name.value.trim()||'Nouvelle catégorie';});root.append(row);
+    head.append(remove);row.append(head);root.append(row);
   }
 }
-function mealAdditionsFromForm(){return $$('.meal-addition-row',$('#meal-addition-categories')).map(row=>({
-  id:row.dataset.id,label:$('[data-category-name]',row).value.trim(),recipeType:$('[data-recipe-type]',row).value,role:$('[data-category-role]',row).value,
-  slots:$$('.meal-addition-available-slots input[type="checkbox"]',row).filter(input=>input.checked).map(input=>input.value),
-  sharedSlots:$$('.meal-addition-shared-slots input[type="checkbox"]',row).filter(input=>input.checked).map(input=>input.value),
-}));}
-function renderPlannedAdditionActions(){
-  const root=$('#planned-addition-actions');if(!root)return;root.replaceChildren();
-  const slot=$('#meal-form').elements.slot.value;
-  for(const category of state.mealAdditions.filter(item=>item.slots.includes(slot))){
-    const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=`+ ${category.label}`;button.dataset.categoryId=category.id;
-    button.addEventListener('click',()=>{const items=currentFormAmounts(),role=mealAdditionRole(category.id,slot);items[Math.max(-1,...Object.keys(items).map(Number))+1]={recipeId:'',role,categoryId:category.id,...(role==='main'?{amounts:{}}:{assignments:{}})};renderPlannedItems(items);});root.append(button);
-  }
-}
+function mealAdditionsFromForm(){return $$('.meal-addition-row',$('#meal-addition-categories')).map(row=>{
+  const selections=$$('[data-addition-slot]',row);
+  return {id:row.dataset.id,label:$('[data-category-name]',row).value.trim(),recipeType:$('[data-recipe-type]',row).value,role:$('[data-category-role]',row).value,
+    slots:selections.filter(input=>input.value).map(input=>input.dataset.additionSlot),sharedSlots:selections.filter(input=>input.value==='shared').map(input=>input.dataset.additionSlot)};
+});}
 async function refreshMealAdditions(){
   try{const result=await api(`/api/meal-additions?householdId=${encodeURIComponent(state.household.id)}`);state.mealAdditions=result.additions??[];renderMealAdditionCategories();renderPlannedAdditionActions();renderFilteredRecipes();}
   catch(error){showMessage($('#meal-additions-message'),`Catégories indisponibles : ${error.body?.error??error.message}`);}
 }
 $('#add-meal-category').addEventListener('click',()=>{
   const existing=mealAdditionsFromForm();let index=1;while(existing.some(item=>item.id===`custom-${index}`))index++;
-  renderMealAdditionCategories([...existing,{id:`custom-${index}`,label:'Nouvelle catégorie',recipeType:`custom-${index}`,role:'dessert',slots:dashboardSlots,sharedSlots:[]}]);
+  renderMealAdditionCategories([...existing,{id:`custom-${index}`,label:'Nouvel ajout',recipeType:`custom-${index}`,role:'dessert',slots:dashboardSlots,sharedSlots:[]}]);
   $('#meal-addition-categories .meal-addition-row:last-child [data-category-name]')?.focus();
 });
 $('#meal-additions-form').addEventListener('submit',async event=>{
   event.preventDefault();const form=event.currentTarget,message=$('#meal-additions-message');
   if(!form.reportValidity()||!state.household)return;
   const additions=mealAdditionsFromForm();
-  if(additions.some(item=>!item.slots.length)){showMessage(message,'Choisis au moins un créneau pour chaque catégorie.');return;}
+  if(additions.some(item=>!item.slots.length)){showMessage(message,'Choisis au moins un créneau pour chaque ajout.');return;}
   const button=$('button[type="submit"]',form);button.disabled=true;
-  try{const result=await api('/api/meal-additions',{method:'PUT',body:JSON.stringify({householdId:state.household.id,additions})});state.mealAdditions=result.additions;renderMealAdditionCategories();renderPlannedAdditionActions();renderFilteredRecipes();showMessage(message,'Catégories enregistrées. Les repas déjà planifiés restent inchangés.',true);}
+  try{const result=await api('/api/meal-additions',{method:'PUT',body:JSON.stringify({householdId:state.household.id,additions})});state.mealAdditions=result.additions;state.recipeCatalogHouseholdId=null;await refreshRecipeCatalog();renderMealAdditionCategories();renderPlannedAdditionActions();renderFilteredRecipes();showMessage(message,'Ajouts enregistrés. Les repas déjà planifiés restent inchangés.',true);}
   catch(error){showMessage(message,`Enregistrement impossible : ${error.body?.error??error.message}`);}
   finally{button.disabled=false;}
 });

@@ -1,3 +1,4 @@
+import {catalogCategories,recipeCatalogClass,recipeCatalogLabel,defaultRecipeCategories,recipeCategoryRoles} from '../web/recipe-categories.js';
 import {ingredientCookingFactor,recipeDisplayPreferences} from '../web/recipe-directory.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,17 +12,18 @@ assert.ok(start>=0 && end>start);
 
 function editor() {
   const boxes=['breakfast','lunch','dinner','snack'].map(value=>({value,checked:false}));
-  const fields=['name','description','recipeType','productionType','minimumProductionAmount','minimumProductionUnitId','sourceUrl','instructions','reviewValidated','ratingEnabled','yieldAmount','yieldUnit','servingMode','mainCookingFactor','starchCookingFactor'];
+  const fields=['name','description','recipeType','catalogCategory','catalogSubcategory','productionType','minimumProductionAmount','minimumProductionUnitId','sourceUrl','instructions','reviewValidated','ratingEnabled','yieldAmount','yieldUnit','servingMode','mainCookingFactor','starchCookingFactor'];
   const form={elements:Object.fromEntries(fields.map(name=>[name,{value:''}])),
     reset(){this.elements.recipeType.value='dish';this.elements.productionType.value='none';boxes.forEach(box=>box.checked=false);},
     querySelectorAll(){return boxes;},classList:{remove(){}},scrollIntoView(){}};
   form.elements.recipeType.options=['dish','salad','sauce','beverage','accompaniment','dessert'].map(value=>({value}));
   form.elements.recipeType.add=option=>form.elements.recipeType.options.push(option);
+  for(const name of ['catalogCategory','catalogSubcategory'])form.elements[name].replaceChildren=function(...options){this.options=options;this.value=options[0]?.value??'';};
   const remove={hidden:true,classList:{add(){remove.hidden=true;},remove(){remove.hidden=false;}}};
-  const elements={'#recipe-type-filters':{addEventListener(){}},'#recipe-moment-filters':{addEventListener(){}},'#recipe-form':form,'#recipe-lines':{replaceChildren(){}},'#recipe-message':{},'#recipe-result':{classList:{add(){}}},'#recipe-form-title':{},'#delete-current-recipe':remove};
+  const elements={'#recipe-catalog-category':{addEventListener(){}},'#recipe-catalog-add':{addEventListener(){}},'#recipe-catalog-form':{addEventListener(){}},'#recipe-subcategory-filters':{addEventListener(){}},'#recipe-type-filters':{addEventListener(){}},'#recipe-moment-filters':{addEventListener(){}},'#recipe-form':form,'#recipe-lines':{replaceChildren(){}},'#recipe-message':{},'#recipe-result':{classList:{add(){}}},'#recipe-form-title':{},'#delete-current-recipe':remove};
   let recipe;
   const copiedLines=[];
-  const context={recipeEditorDialog:{open(){form.classList.remove('hidden');},close(){},isOpen:()=>false},recipeMethodEditor:{load(recipe={}){form.elements.instructions.value=recipe.instructions??'';}}, ingredientCookingFactor,recipeDisplayPreferences,$:selector=>elements[selector],state:{productionTypes:[],household:null},refreshProductionTypes:async()=>{},populateProductionTypeSelect:(select,value)=>{select.value=value;},api:async()=>({recipe}),addRecipeLine(line){copiedLines.push(line);},updateServingConfiguration(){},showMessage(target,text){target.textContent=text;} };
+  const context={catalogCategories,recipeCatalogClass,recipeCatalogLabel,defaultRecipeCategories,recipeCategoryRoles,Option:function(label,value){return {label,value};},structuredClone,recipeEditorDialog:{open(){form.classList.remove('hidden');},close(){},isOpen:()=>false},recipeMethodEditor:{load(recipe={}){form.elements.instructions.value=recipe.instructions??'';}}, ingredientCookingFactor,recipeDisplayPreferences,$:selector=>elements[selector],state:{productionTypes:[],household:null},refreshProductionTypes:async()=>{},populateProductionTypeSelect:(select,value)=>{select.value=value;},api:async()=>({recipe}),addRecipeLine(line){copiedLines.push(line);},updateServingConfiguration(){},showMessage(target,text){target.textContent=text;} };
   runInNewContext(source.slice(start,end)+'\nglobalThis.openEditor=openRecipeEditor;',context);
   return {form,boxes,copiedLines,context,remove,async open(value){recipe={name:'Synthetic recipe',yield:{amount:24,unitId:'piece'},nutrition:{lineIssues:[]},lines:[],...value};await context.openEditor('test-id');},async duplicate(value){recipe={name:'Synthetic recipe',yield:{amount:24,unitId:'piece'},nutrition:{lineIssues:[]},lines:[],...value};await context.openEditor('test-id',true);},async create(){await context.openEditor();}};
 }
@@ -102,4 +104,13 @@ test('rating preference is restored for existing recipes and copies, and enabled
  await ui.duplicate({ratingEnabled:false});assert.equal(ui.form.elements.ratingEnabled.checked,false);
  await ui.create();assert.equal(ui.form.elements.ratingEnabled.checked,true);
  await ui.open({});assert.equal(ui.form.elements.ratingEnabled.checked,true);
+});
+
+test('recipe editor shows a legacy wrap as snacking without changing its meal type',async()=>{
+ const ui=editor();await ui.open({name:'Wrap maison',recipeType:'dish',mealMoments:['lunch']});
+ assert.equal(ui.form.elements.catalogCategory.value,'snacking');
+ assert.equal(ui.form.elements.catalogSubcategory.value,'snacking-wrap');
+ assert.equal(ui.form.elements.recipeType.value,'dish');
+ await ui.create();assert.equal(ui.form.elements.catalogCategory.value,'dish');
+ assert.equal(ui.form.elements.catalogSubcategory.value,'');
 });
