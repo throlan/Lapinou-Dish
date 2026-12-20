@@ -19,7 +19,7 @@ import {createAccountUI,accountMessage} from './accounts-ui.js';
 import {ageAtDate,effectiveDatedEntry} from './profile-dates.js';
 import { breakfastPieceQuantity, breakfastServingLimit, calculateDailyEnergy, calculatePersonEnergy, calculatePersonProtein, calculateWeeklyEnergyTarget, dailyProteinTarget, saladServingLimit, SLOT_RATIOS, suggestQuantity } from './portion-planner.js';
 import {mountCookingInstagram} from './cooking-instagram.js';
-import {servingUnit,servingUnitLabel,displayServingQuantity,setServingInput,servingInputValue} from './serving-quantities.js';
+import {servingUnit,servingUnitLabel,displayServingQuantity,servicePortionDisplay,setServingInput,servingInputValue} from './serving-quantities.js';
 import {compensateManualServing} from './serving-compensation.js';
 import {shoppingPreferenceControls,shoppingPreferencesPanel,shoppingPreferenceError} from './shopping-preferences.js';
 import { MEAL_ORDER, MEAL_LABELS, validMealRatios } from './meal-config.js';
@@ -187,6 +187,10 @@ function dashboardPanel(title, className='dashboard-panel') {
 }
 function dashboardAction(label,view) {
   const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;button.addEventListener('click',()=>setView(view));return button;
+}
+function formatServicePortion(recipe,quantity) {
+  const display=servicePortionDisplay(recipe,quantity);
+  return (display.lessThanStep?'< 5':formatQty(display.quantity))+' '+servingUnitLabel(display.unit);
 }
 function mealNutritionForPerson(meal,personId) {
   if(meal.isOccasion){const entry=meal.occasionEnergy?.find(value=>value.personId===personId);return{kcal:Number(entry?.kcal??0),protein:0,missing:!entry,items:[{name:meal.occasionTitle||'Repas exceptionnel',quantity:1,unit:'estimation'}]};}
@@ -4548,7 +4552,7 @@ function openDayMeals(date, calendarMeals) {
           const row=document.createElement('p');
           row.textContent=item.recipe.name+' · '+item.amounts.map(({personId,quantity})=>{
             const name=people.find(person=>person.id===personId)?.displayName??'Convive';
-            return name+' '+formatQty(displayServingQuantity(item.recipe,quantity))+' '+servingUnitLabel(servingUnit(item.recipe));
+            return name+' '+formatServicePortion(item.recipe,quantity);
           }).join(', ');
           group.append(row);
         }
@@ -4963,7 +4967,7 @@ function openMealDetails(meal) {
       for (const item of mealNutritionForPerson(meal,person.id).items) {
         const line = document.createElement('li');
         const served=item.unit==='g'&&(item.recipe?.parentRecipeId||item.recipe?.choiceOrigin?.adaptedFrom);
-        line.textContent = `${item.name} : ${formatQty(item.quantity)} ${item.unit}${served?' servis':''}`; portions.append(line);
+        line.textContent = `${item.name} : ${formatServicePortion(item.recipe,item.canonicalQuantity)}${served?' servis':''}`; portions.append(line);
       }
       if (!portions.childElementCount) { const empty = document.createElement('p'); empty.textContent = 'Aucune portion prévue.'; section.append(empty); }
       else section.append(portions);
@@ -5022,7 +5026,7 @@ function renderMealCard(meal) {
         const person = meal.attendees?.find((entry) => entry.id === amount.personId) ?? state.people.find((entry) => entry.id === amount.personId);
         if (!person) continue;
         const quantity = document.createElement('li');
-        quantity.textContent = `${person.displayName} : ${formatQty(displayServingQuantity(item.recipe,amount.quantity))} ${servingUnitLabel(servingUnit(item.recipe))}`;
+        quantity.textContent = `${person.displayName} : ${formatServicePortion(item.recipe,amount.quantity)}`;
         quantities.append(quantity);
       }
       row.append(recipeName, quantities); printItems.append(row);
@@ -5783,7 +5787,7 @@ function renderCompositionPreview(meal) {
   const panel=$('#meal-composition-preview');
   if(!panel)return;
   const title=document.createElement('h4');title.textContent='Portions calculées';
-  const notice=document.createElement('p');notice.textContent='Enregistre le repas pour appliquer cet aperçu.';
+  const notice=document.createElement('p');notice.textContent='Enregistre le repas pour appliquer cet aperçu. Poids de service arrondis aux 5 g inférieurs ; ingrédients et calories calculés sur les quantités exactes.';
   const people=new Map();
   for(const item of meal.items){
     const recipe=item.recipe;
@@ -5794,7 +5798,7 @@ function renderCompositionPreview(meal) {
       const row=document.createElement('li');
       const kcal=recipe.nutrition.perYieldUnit.energyKcal;
       const label=origin?.adaptedFrom?({main:'Plat principal',starch:'Féculents',vegetables:'Garniture'}[part]??recipe.name):recipe.name;
-      row.textContent=label+' · '+formatQty(displayServingQuantity(recipe,quantity))+' '+servingUnitLabel(servingUnit(recipe))+(kcal==null?'':' · '+format(quantity*kcal)+' kcal');
+      row.textContent=label+' · '+formatServicePortion(recipe,quantity)+(kcal==null?'':' · '+format(quantity*kcal)+' kcal');
       if(origin?.adaptedFrom&&recipe.yield.amount>0){
         const ingredients=document.createElement('small');
         const factor=quantity/recipe.yield.amount;
