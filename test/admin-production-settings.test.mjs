@@ -32,7 +32,10 @@ test('administration presents compact accessible tabs and recipe-specific minimu
   const tabs=[...html.matchAll(/data-admin-tab="([^"]+)"/g)].map(match=>match[1]);
   const panels=[...html.matchAll(/data-admin-panel="([^"]+)"/g)].map(match=>match[1]);
   assert.deepEqual(tabs,panels);
-  assert.equal(tabs.length,9);
+  assert.equal(tabs.length,10);
+  assert.ok(tabs.includes('recipe-categories'));
+  assert.match(html,/id="recipe-catalog-form"/);
+  assert.match(html,/id="recipe-subcategory-filters"/);
   assert.ok(tabs.includes('accounts')&&tabs.includes('community'));
   assert.ok(!tabs.includes('yields'));
   assert.match(html,/id="food-cooking-conflicts"/);
