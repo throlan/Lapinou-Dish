@@ -14,6 +14,13 @@ export function servingScale(recipe) { return hasCountedServing(recipe)?recipe.s
 export function servingUnit(recipe) { return hasCountedServing(recipe)?recipe.servingDisplay.unitId:wholeGramScale(recipe)?'g':recipe?.yield?.unitId??'portion'; }
 export function servingUnitLabel(unit) { return {piece:'pièce',slice:'tranche',portion:'portion'}[unit]??unit; }
 export function displayServingQuantity(recipe,quantity) { return Number(quantity)/servingScale(recipe); }
+// Presentation only: canonical meal quantities and production remain exact.
+export function servicePortionDisplay(recipe,quantity) {
+  const exact=displayServingQuantity(recipe,quantity);
+  const unit=servingUnit(recipe);
+  const rounded=unit==='g'&&Number.isFinite(exact)&&exact>=0?Math.floor((exact+1e-9)/5)*5:exact;
+  return {quantity:rounded,unit,lessThanStep:unit==='g'&&exact>0&&rounded===0};
+}
 export function canonicalServingQuantity(recipe,quantity) {
   const value=Number(quantity)*servingScale(recipe);
   return wholeGramScale(recipe)?value:Math.round(value*1e5)/1e5;
