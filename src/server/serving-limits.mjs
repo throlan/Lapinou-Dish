@@ -47,6 +47,9 @@ export function servingIngredientLoad(line,food,factors,part){
   if(!food||line.unitId==='pinch')return {};
   const kind=ingredientKind(food,part);
   if(!kind)return {};
+  // An egg used for binding or breading is not a principal protein serving.
+  // Its weight and nutrients remain in the recipe yield and nutrition.
+  if(['meat','fish','tofu','eggs'].includes(kind)&&line.portionRule?.primaryProtein===false)return {};
   if(kind==='eggs'&&line.unitId==='piece')return {eggs:line.quantity};
   const grams=toGrams(line.quantity,line.unitId,food);
   const factor=resolveIngredientCookingFactor(line,factors?.[part]);
