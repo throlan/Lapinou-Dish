@@ -124,3 +124,50 @@ test('linked starch keeps its gram amounts when the meal form is read for recalc
   assert.equal(item.role,'accompaniment');
   assert.deepEqual({...item.amounts},{bibinette:'160',lapinou:'220'});
 });
+
+test('opening an existing meal renders its addition actions and displays the editor without modifying saved amounts',async()=>{
+  const readFunction=(name,next)=>{
+    const from=source.indexOf(name),to=source.indexOf(next,from);
+    assert.ok(from>=0&&to>from,name+' is defined');
+    return source.slice(from,to);
+  };
+  const makeNode=()=>({dataset:{},children:[],classList:{toggle(){}},addEventListener(type,callback){this[type]=callback;},
+    replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);}});
+  const nodes=new Map();
+  const get=selector=>{
+    if(!nodes.has(selector))nodes.set(selector,makeNode());
+    return nodes.get(selector);
+  };
+  const form=get('#meal-form');
+  form.reset=()=>{};
+  form.elements=Object.fromEntries(['mealDate','slot','notes','isOccasion','occasionTitle'].map(name=>[name,{}]));
+  form.elements.slot.querySelector=()=>({});
+  get('#planning-target-summary').remove=()=>{};
+  let shown=false,rendered=null,added=null;
+  get('#meal-dialog').showModal=()=>{shown=true;};
+  const state={people:[{id:'p',displayName:'Test'}],recipes:[{id:'recipe'}],mealAdditions:[
+    {id:'dessert',label:'Dessert',slots:['lunch'],role:'dessert'},
+    {id:'drink',label:'Boisson',slots:['lunch'],role:'main'},
+    {id:'breakfast',label:'Petit-déjeuner',slots:['breakfast'],role:'dessert'}]};
+  const editorContext={state,$:get,$$:()=>[],document:{createElement:makeNode},isIndividualMealItem:()=>false,
+    renderPlannedItems(items,options){if(options)rendered={items,options};else added=items;},
+    currentFormAmounts:()=>({0:{recipeId:'recipe',role:'main',amounts:{p:'255'}}}),
+    mealAdditionRole:id=>state.mealAdditions.find(item=>item.id===id).role,refreshMealEditorStock:async()=>{}};
+  const script=readFunction('function renderPlannedAdditionActions()','async function refreshMealAdditions()')+
+    readFunction('function updateMealType()','function applyAutomaticPortions(')+
+    readFunction('async function openMealEditor(','let duplicationSource=')+'\nglobalThis.openEditor=openMealEditor;';
+  runInNewContext(script,editorContext);
+  const meal={id:'meal',mealDate:'2026-12-20',slot:'lunch',attendees:[{id:'p'}],items:[
+    {recipeId:'recipe',role:'main',amounts:[{personId:'p',quantity:255}]}]};
+  await editorContext.openEditor(meal.mealDate,meal.slot,meal);
+  assert.equal(shown,true);
+  assert.equal(rendered.options.autoSuggest,false);
+  assert.equal(rendered.items[0].amounts.p,'255');
+  assert.equal(meal.items[0].amounts[0].quantity,255);
+  const buttons=get('#planned-addition-actions').children;
+  assert.deepEqual(buttons.map(button=>button.textContent),['+ Dessert','+ Boisson']);
+  buttons[0].click();
+  assert.equal(added[1].categoryId,'dessert');assert.deepEqual(Object.keys(added[1].assignments),[]);
+  buttons[1].click();
+  assert.equal(added[1].role,'main');assert.deepEqual(Object.keys(added[1].amounts),[]);
+});
