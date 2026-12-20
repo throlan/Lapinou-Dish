@@ -3665,6 +3665,14 @@ function mealAdditionsFromForm(){return $$('.meal-addition-row',$('#meal-additio
   return {id:row.dataset.id,label:$('[data-category-name]',row).value.trim(),recipeType:$('[data-recipe-type]',row).value,role:$('[data-category-role]',row).value,
     slots:selections.filter(input=>input.value).map(input=>input.dataset.additionSlot),sharedSlots:selections.filter(input=>input.value==='shared').map(input=>input.dataset.additionSlot)};
 });}
+function renderPlannedAdditionActions(){
+  const root=$('#planned-addition-actions');if(!root)return;root.replaceChildren();
+  const slot=$('#meal-form').elements.slot.value;
+  for(const category of state.mealAdditions.filter(item=>item.slots.includes(slot))){
+    const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=`+ ${category.label}`;button.dataset.categoryId=category.id;
+    button.addEventListener('click',()=>{const items=currentFormAmounts(),role=mealAdditionRole(category.id,slot);items[Math.max(-1,...Object.keys(items).map(Number))+1]={recipeId:'',role,categoryId:category.id,...(role==='main'?{amounts:{}}:{assignments:{}})};renderPlannedItems(items);});root.append(button);
+  }
+}
 async function refreshMealAdditions(){
   try{const result=await api(`/api/meal-additions?householdId=${encodeURIComponent(state.household.id)}`);state.mealAdditions=result.additions??[];renderMealAdditionCategories();renderPlannedAdditionActions();renderFilteredRecipes();}
   catch(error){showMessage($('#meal-additions-message'),`Catégories indisponibles : ${error.body?.error??error.message}`);}
@@ -4968,7 +4976,15 @@ function openMealDetails(meal) {
   }
   if (!meal.preparedAt && !meal.stockUsedAt) {
     const edit = document.createElement('button'); edit.type='button'; edit.className='secondary'; edit.textContent='Modifier le repas';
-    edit.addEventListener('click',()=>{dialog.close();openMealEditor(meal.mealDate,meal.slot,meal);}); actions.append(edit);
+    edit.addEventListener('click',async()=>{
+      edit.disabled=true;
+      try{dialog.close();await openMealEditor(meal.mealDate,meal.slot,meal);}
+      catch(error){
+        console.error('Unable to open meal editor',error);
+        if(!dialog.open)dialog.showModal();
+        showMessage($('#meal-details-message'),'Impossible d’ouvrir le repas : '+(error.body?.error??error.message));
+      }finally{edit.disabled=false;}
+    }); actions.append(edit);
   }
   if (!meal.isOccasion) {
     const prepared = document.createElement('button'); prepared.type='button'; prepared.className='primary';
