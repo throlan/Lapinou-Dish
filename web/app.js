@@ -30,7 +30,7 @@ import { clampFoodPageOffset } from './food-pagination.js';
 import {catalogueCurrent,catalogueSame,catalogueSelectionIssue,catalogueExclusion,filterCatalogueReview,catalogueReviewCsv} from './catalogue-review.js';
 import { roundCookingLines, cookingAdjustments, formatKitchenFraction } from './cooking-quantities.js';
 import { groupPreparations, suggestedProductionQuantity, suggestedServingQuantities, scaledIngredients, scaledSourceIngredients, productionRecipe, cookingYield, adaptedCookingRecipe, adaptedServiceTotals, adaptedPersonPortions, adaptedServiceLabels } from './cooking-sheet.js';
-import { calendarMealTitle, calendarRecipeName, calendarRawProteinMass, recipeEnergyBadge, ingredientCookingFactor, recipeServiceChoices, recipeServiceMode, recipePortioningLabels, recipePortioningMode, suggestRecipePortioning, recipeDisplayPreferences, filterRecipeDirectory, recipeCardForSource, recipeMissingData, recipeMomentLabel, recipeTypeLabel, recipePlanningLabel } from './recipe-directory.js';
+import { calendarMealTitle, calendarRecipeName, recipeEnergyBadge, ingredientCookingFactor, recipeServiceChoices, recipeServiceMode, recipePortioningLabels, recipePortioningMode, suggestRecipePortioning, recipeDisplayPreferences, filterRecipeDirectory, recipeCardForSource, recipeMissingData, recipeMomentLabel, recipeTypeLabel, recipePlanningLabel } from './recipe-directory.js';
 
 const api=createApiClient();
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -4954,9 +4954,8 @@ function openMealDetails(meal) {
       const portions = document.createElement('ul');
       for (const item of mealNutritionForPerson(meal,person.id).items) {
         const line = document.createElement('li');
-        const raw=calendarRawProteinMass(item.recipe,item.canonicalQuantity);
         const served=item.unit==='g'&&(item.recipe?.parentRecipeId||item.recipe?.choiceOrigin?.adaptedFrom);
-        line.textContent = `${item.name} : ${formatQty(item.quantity)} ${item.unit}${served?' servis':''}${raw==null?'':` (${formatQty(raw)} g de viande, poisson ou tofu avant cuisson)`}`; portions.append(line);
+        line.textContent = `${item.name} : ${formatQty(item.quantity)} ${item.unit}${served?' servis':''}`; portions.append(line);
       }
       if (!portions.childElementCount) { const empty = document.createElement('p'); empty.textContent = 'Aucune portion prévue.'; section.append(empty); }
       else section.append(portions);
@@ -5267,16 +5266,27 @@ function applyAutomaticPortions(items, attendeeIds, {date: selectedDate, slot: s
       const caps=commonProteinG ? {...state.servingCaps?.[personId],commonProteinG,fixedProteinCaps} : state.servingCaps?.[personId];
       const result=cappedMealPortions(proposals,budget,state.plateRatios,caps,{strictEnergy});
       if (savedMeal && result.incompatibleConstraints) {
-        for (const proposal of proposals) {
+        let correctedMain=false;
+        for (const [index,proposal] of proposals.entries()) {
           const recipeId=proposal.assignment?.recipeId??proposal.item.recipeId;
           const previous=savedMeal.items.find(item=>item.recipeId===recipeId && item.role===proposal.role &&
             (item.categoryId??item.role)===(proposal.item.categoryId??proposal.role));
           const amount=previous?.amounts.find(entry=>entry.personId===personId);
           if (!amount) continue;
-          if (proposal.assignment) proposal.assignment.quantity=String(amount.quantity);
-          else proposal.item.amounts[personId]=String(amount.quantity);
+          // A side-portion conflict must not restore a superseded fixed main quantity.
+          // Keep the other saved quantities for manual review; never reduce them here.
+          const recalculated=result.proposals[index];
+          const canCorrect=recalculated.fixedProteinServing && recalculated.quantity>0 &&
+            recalculated.quantity<Number(amount.quantity)-1e-5 &&
+            !result.volume.conflicts.some(code=>code!=='unknown-served-weight');
+          const quantity=canCorrect?recalculated.quantity:amount.quantity;
+          if(canCorrect)correctedMain=true;
+          if (proposal.assignment) proposal.assignment.quantity=String(quantity);
+          else proposal.item.amounts[personId]=String(quantity);
         }
-        messages.add(`${person?.displayName??'Convive'} : contraintes de portion incompatibles. Les portions enregistrées sont conservées.`);
+        messages.add(correctedMain
+          ? `${person?.displayName??'Convive'} : portion principale recalculée ; autres portions enregistrées conservées. Vérifie les garnitures : contraintes incompatibles.`
+          : `${person?.displayName??'Convive'} : contraintes de portion incompatibles. Les portions enregistrées sont conservées.`);
         continue;
       }
       result.warnings.forEach(message=>messages.add(message));

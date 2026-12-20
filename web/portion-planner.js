@@ -359,6 +359,7 @@ export function cappedMealPortions(proposals,budget,plateRatios=DEFAULT_PLATE_RA
     if(fixed){
       const maximum=Math.min(limit(main,true),sharedProteinLimit(main));
       put(main,fit(main,maximum,maximum));
+      main.fixedProteinServing=true;
     }
     if(mode==='whole'){
       const desired=main.breakfastPiece??kcal/main.recipeKcal;

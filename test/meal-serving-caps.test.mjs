@@ -150,3 +150,15 @@ test('the total volume adjustment scales both parts of a mixed two-part meal',()
   assert.ok(limited.volume.afterGrams<=500);
   assert.equal(limited.incompatibleConstraints,false);
 });
+
+test('breaded fish has one principal protein when the coating egg is explicitly accessory',()=>{
+  const egg={quantity:2,unitId:'piece',portionRule:{primaryProtein:false}};
+  const food={name:'Oeuf cru',category:'Oeufs',gramsPerUnit:{piece:50}};
+  assert.deepEqual(servingIngredientLoad(egg,food,{},'main'),{});
+  assert.deepEqual(servingIngredientLoad({...egg,portionRule:{}},food,{},'main'),{eggs:2});
+  const plate=rows(['main','starch','vegetables'],[{fish:800/1020},{starch:1},{vegetables:1}],[1,1,.5]);
+  const result=cappedMealPortions(plate,550,undefined,{commonProteinG:200,plateTotal:400});
+  close(result.proposals[0].quantity,255);
+  close(4*result.proposals[0].quantity*800/1020,800);
+  assert.equal(result.incompatibleConstraints,true);
+});

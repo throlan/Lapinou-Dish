@@ -267,3 +267,31 @@ test('recalculating a legacy mixed two-part meal replaces the distorted saved sp
  assert.equal(recipes[0].yield.amount,2248.5);
  assert.equal(recipes[1].yield.amount,500);
 });
+
+test('a saved breaded fish portion is corrected even when its side portions conflict',()=>{
+ const people=['a','b','c','d'].map(id=>({id,energy:2400}));
+ const parts=['main','starch','vegetables'];
+ const recipes=parts.map((servingPart,index)=>({id:servingPart,parentRecipeId:'plate',servingPart,
+   yield:{amount:[1020,800,800][index],unitId:'g'},servingLoad:[{fish:800/1020},{starch:1},{vegetables:1}][index],
+   nutrition:{perYieldUnit:{energyKcal:[1,1,.5][index],proteinG:.02}}}));
+ const parent={id:'plate',yield:{amount:4,unitId:'portion'},servingParts:recipes};
+ const context={...planner,effectiveServingCaps,servedGramsPerUnit,format:String,state:{recipes:[parent],people,commonProteinG:200,
+   servingCaps:Object.fromEntries(people.map(p=>[p.id,{plateTotal:400}]))},
+   allPlanningRecipes:()=>[parent,...recipes],latestProfile:person=>({dailyEnergyKcal:person.energy})};
+ addIndividualMealItemRule(context);
+ runInNewContext(source.slice(start,end)+'\nglobalThis.calculate=applyAutomaticPortions;',context);
+ const items=recipes.map((recipe,i)=>({recipeId:recipe.id,role:i?'accompaniment':'main',amounts:Object.fromEntries(people.map(p=>[p.id,String([276.75,40.81,82.44][i])]))}));
+ const savedMeal={items:items.map(item=>({...item,amounts:people.map(p=>({personId:p.id,quantity:Number(item.amounts[p.id])}))}))};
+ const warnings=context.calculate(items,people.map(p=>p.id),{date:'2026-12-20',slot:'lunch',quiet:true,savedMeal});
+ assert.deepEqual(Object.values(items[0].amounts).map(Number),[255,255,255,255]);
+ assert.deepEqual(Object.values(items[1].amounts).map(Number),[40.81,40.81,40.81,40.81]);
+ assert.equal(savedMeal.items[0].amounts[0].quantity,276.75);
+ assert.ok(warnings.some(w=>w.includes('contraintes incompatibles')));
+});
+test('calendar meal details display served quantities without raw equivalent',()=>{
+ const start=source.indexOf('const portions = document.createElement(\'ul\');', source.indexOf('function openMealDetails('));
+ assert.ok(start>=0);
+ const section=source.slice(start,source.indexOf('if (!portions.childElementCount)',start));
+ assert.match(section,/servis/);
+ assert.doesNotMatch(section,/calendarRawProteinMass|avant cuisson/);
+});
