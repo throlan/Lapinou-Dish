@@ -1,3 +1,4 @@
+import {recipeCatalogClass} from './recipe-categories.js';
 import {servingScale,servingUnit,displayServingQuantity} from './serving-quantities.js';
 const TYPE_LABELS = { dish: 'Plat', salad: 'Salade', sauce: 'Sauce', beverage: 'Boisson', accompaniment: 'Accompagnement', dessert: 'Dessert' };
 const MOMENT_LABELS = { breakfast: 'Petit-déjeuner', lunch: 'Déjeuner', dinner: 'Dîner', snack: 'Collation' };
@@ -35,6 +36,10 @@ export function filterRecipeDirectory(recipes, filters) {
     if (filters.service === 'original' && recipeServiceMode(recipe) !== 'original') return false;
     if (filters.service && filters.service !== 'original' && recipePortioningMode(recipe) !== filters.service) return false;
     if (filters.stockTracking === 'none' && (recipe.productionType ?? 'none') !== 'none') return false;
+    if(filters.category||filters.subcategory){
+      const classification=recipeCatalogClass(recipe,filters.categories);
+      if(filters.category&&classification.categoryId!==filters.category||filters.subcategory&&classification.subcategoryId!==filters.subcategory)return false;
+    }
     if (filters.type && (recipe.recipeType ?? 'dish') !== filters.type) return false;
     if (filters.moment === 'untagged' && recipe.mealMoments?.length) return false;
     if (filters.moment && filters.moment !== 'untagged' && !recipe.mealMoments?.includes(filters.moment)) return false;

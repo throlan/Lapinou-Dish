@@ -52,3 +52,11 @@ test('piece, slice, weight and volume choices depend on declared recipe equivale
   assert.deepEqual(Array.from(f.context.units({yield:{amount:6,unitId:'piece'},outputUnits:{slice:12}}),p=>p[0]),['piece','slice','g','kg']);
   assert.deepEqual(Array.from(f.context.units({yield:{amount:500,unitId:'ml'},outputUnits:{portion:4}}),p=>p[0]),['ml','portion','g','kg','l']);
 });
+
+test('default ingredient lines hide partition exceptions while existing exceptions remain visible',()=>{
+ const f=ui();f.context.add({recipeId:'bread',quantity:1,unitId:'piece'});
+ assert.equal(all(f.root.children[0]).find(node=>node.className==='ingredient-portion-rule').hidden,true);
+ f.context.add({recipeId:'bread',quantity:2,unitId:'piece',portionRule:{behavior:'fixed-per-person',target:2}});
+ assert.equal(all(f.root.children[1]).find(node=>node.className==='ingredient-portion-rule').hidden,false);
+ assert.equal(f.context.input(f.root.children[1]).portionRule.target,2);
+});

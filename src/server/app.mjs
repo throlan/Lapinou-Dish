@@ -24,6 +24,7 @@ import { exportToHomeAssistant } from './home-assistant-shopping.mjs';
 import { deletePurchaseUnit,listPurchaseUnits,savePurchaseUnit,validatePurchaseUnit } from './purchase-units.mjs';
 import { previewDailyRebalance, applyDailyRebalance } from './daily-rebalance.mjs';
 import { readMealSettings, saveMealSettings, readPlateSettings, savePlateSettings } from './meal-settings.mjs';
+import {readRecipeCategories,saveRecipeCategories} from './recipe-categories.mjs';
 import { readMealAdditions, saveMealAdditions } from './meal-additions.mjs';
 import { readProductionTypes, saveProductionTypes } from './production-types.mjs';
 import { readProteinSettings, saveProteinSettings } from './protein-settings.mjs';
@@ -93,6 +94,7 @@ const staticFiles = new Map([
   ['/cooking-sheet.js', ['cooking-sheet.js', 'text/javascript; charset=utf-8']],
   ['/cooking-quantities.js', ['cooking-quantities.js', 'text/javascript; charset=utf-8']],
   ['/cooking-instagram.js', ['cooking-instagram.js', 'text/javascript; charset=utf-8']],
+  ['/recipe-categories.js', ['recipe-categories.js', 'text/javascript; charset=utf-8']],
   ['/recipe-directory.js', ['recipe-directory.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/editorial.css', ['editorial.css', 'text/css; charset=utf-8']],
@@ -174,6 +176,17 @@ async function handleRoutes(request,response,pool,recipeAI={}) {
         if(!result || result.error === 'household-not-found') return send(response,404,{error:'household-not-found'});
         return send(response,result.error ? 400 : 200,result);
       } catch { return send(response,500,{error:'meal-settings-failed'}); }
+    }
+    if(url.pathname==='/api/recipe-categories'&&['GET','PUT'].includes(request.method)){
+      const body=request.method==='PUT'?await readJson(request):null;
+      if(body?.error)return send(response,body.status??400,{error:body.error});
+      const householdId=request.method==='PUT'?body.value?.householdId:url.searchParams.get('householdId');
+      if(!isUuid(householdId))return send(response,400,{error:'invalid-household-id'});
+      try{
+        const result=request.method==='GET'?await readRecipeCategories(pool,householdId):await saveRecipeCategories(pool,householdId,body.value?.categories);
+        if(!result||result.error==='household-not-found')return send(response,404,{error:'household-not-found'});
+        return send(response,result.error==='recipe-category-in-use'?409:result.error?400:200,result);
+      }catch{return send(response,500,{error:'recipe-categories-failed'});}
     }
     if(url.pathname==='/api/meal-additions'&&['GET','PUT'].includes(request.method)){
       const body=request.method==='PUT'?await readJson(request):null;

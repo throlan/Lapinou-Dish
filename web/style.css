@@ -994,3 +994,24 @@ details.profile-card[open]>.profile-card-heading::after { content:'Replier ▴';
 #daily-consumed-meals input[type="checkbox"], #day-meals-choices input[type="checkbox"] {
   width: auto;
 }
+
+/* Catalogue de recettes : une catégorie, ses sous-catégories, sans doublons. */
+.recipe-catalog-selects{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.recipe-taxonomy>.recipe-catalog-selects{grid-column:1/-1}
+.recipe-taxonomy>.recipe-moments{grid-column:1/-1}
+.recipe-catalog-categories{display:grid;gap:12px;margin-bottom:12px}
+.recipe-catalog-row{padding:12px;border:1px solid var(--border,#ded8dc);border-radius:10px;display:grid;gap:10px}
+.recipe-catalog-head,.recipe-catalog-sub{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.recipe-catalog-sub{margin-left:20px;align-items:center}
+.recipe-catalog-sub select,.recipe-catalog-sub input{min-width:0}
+.recipe-catalog-row .text-button{justify-self:start}
+.meal-addition-row{padding:10px;border-color:var(--border,#ded8dc)}
+.meal-addition-fields{display:grid;grid-template-columns:minmax(160px,1fr) repeat(4,minmax(110px,1fr)) auto;gap:8px;align-items:end}
+.meal-addition-fields label{min-width:0}
+.meal-addition-fields .meal-addition-name{display:grid;gap:4px}
+.meal-addition-name details{font-size:.85rem}
+.meal-addition-name details input,.meal-addition-name details select{margin-top:5px}
+@media(max-width:1050px){.meal-addition-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.meal-addition-name{grid-column:1/-1}}
+@media(max-width:650px){.recipe-catalog-head,.recipe-catalog-sub,.recipe-catalog-selects{grid-template-columns:1fr}.recipe-catalog-sub{margin-left:10px}}
+
+.recipe-taxonomy>label[hidden],.ingredient-portion-rule[hidden]{display:none!important}

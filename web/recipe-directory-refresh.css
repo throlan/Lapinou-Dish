@@ -2,7 +2,7 @@
 @media screen {
  .recipe-directory{display:block}
  .recipe-filters{position:static;top:auto;max-height:none;overflow:visible;padding:1rem 1.2rem;margin-bottom:1rem;border:1px solid var(--line);border-radius:1rem;background:var(--panel)}
- .recipe-primary-filters{display:grid;grid-template-columns:minmax(220px,1.7fr) repeat(3,minmax(130px,1fr));gap:.8rem;align-items:end}
+ .recipe-primary-filters{display:grid;grid-template-columns:minmax(220px,1.7fr) repeat(4,minmax(120px,1fr));gap:.8rem;align-items:end}
  .recipe-filters label{display:grid;gap:.35rem;margin:0;font-size:.85rem;min-width:0}
  .recipe-filters input,.recipe-filters select{margin:0;min-width:0;width:100%;padding:.65rem .8rem}
  .recipe-advanced-filters{border:0;margin-top:.7rem;padding:0}

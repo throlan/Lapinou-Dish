@@ -1,3 +1,4 @@
+import {assertRecipeClassification,validateCatalogClassification} from './recipe-categories.mjs';
 import {validatePortionRule} from '../domain/portion-quantity.mjs';
 import {checkChoiceGroups} from './recipe-choice-model.mjs';
 import {validateMethod,instructionSteps} from '../domain/recipe-method.mjs';
@@ -79,6 +80,8 @@ export function validateRecipeInput(input) {
   const mealMoments = ['breakfast', 'lunch', 'dinner', 'snack'];
   const recipeType = input.recipeType == null ? 'dish' : input.recipeType;
   if (typeof recipeType !== 'string' || (!recipeTypes.includes(recipeType) && !/^custom-[a-z0-9_-]{1,33}$/.test(recipeType))) return { error: 'invalid-recipe-type' };
+  const catalogClassification=validateCatalogClassification(input.catalogClassification);
+  if(catalogClassification===false)return {error:'invalid-recipe-classification'};
   const productionType = input.productionType == null ? 'none' : input.productionType;
   if (!productionTypes.includes(productionType) && !/^custom-[a-z0-9_-]{1,33}$/.test(productionType)) return { error: 'invalid-production-type' };
   const moments = input.mealMoments == null ? [] : input.mealMoments;
@@ -121,7 +124,7 @@ export function validateRecipeInput(input) {
   if(input.reviewValidated!==undefined&&typeof input.reviewValidated!=='boolean')return {error:'invalid-recipe-validation'};
   if(input.ratingEnabled!==undefined&&typeof input.ratingEnabled!=='boolean')return {error:'invalid-recipe-rating-setting'};
   const method=validateMethod(input);if(method.error)return method;
-  return { data: { ...serving.data, name: input.name.trim(), description: typeof input.description === 'string' ? input.description.slice(0, 5000) : '', ...method.data,...(input.ratingEnabled!==undefined?{ratingEnabled:input.ratingEnabled}:{}),...(input.reviewValidated!==undefined?{reviewValidated:input.reviewValidated}:{}), sourceUrl: typeof input.sourceUrl === 'string' && /^https:\/\//i.test(input.sourceUrl) ? input.sourceUrl.slice(0, 2000) : null, recipeType, productionType, minimumProductionAmount, minimumProductionUnitId, mealMoments: [...moments], householdId: input.householdId, outputUnits, yield: { amount, unitId }, lines } };
+  return { data: { ...serving.data, name: input.name.trim(), description: typeof input.description === 'string' ? input.description.slice(0, 5000) : '', ...method.data,...(input.ratingEnabled!==undefined?{ratingEnabled:input.ratingEnabled}:{}),...(input.reviewValidated!==undefined?{reviewValidated:input.reviewValidated}:{}), sourceUrl: typeof input.sourceUrl === 'string' && /^https:\/\//i.test(input.sourceUrl) ? input.sourceUrl.slice(0, 2000) : null, recipeType, ...(input.catalogClassification!==undefined?{catalogClassification}:{}), productionType, minimumProductionAmount, minimumProductionUnitId, mealMoments: [...moments], householdId: input.householdId, outputUnits, yield: { amount, unitId }, lines } };
 }
 
 export function validateRecipeSettings(input) {
@@ -229,10 +232,11 @@ async function saveChoiceGroups(client,id,data){
 }
 
 async function insertRecipe(client, id, data) {
+    await assertRecipeClassification(client,data);
     await client.query(
-      `INSERT INTO recipes (id, household_id, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type, meal_moments,separate_starch,cooking_factors,output_units,minimum_production_amount,minimum_production_unit_id,cooking_details,instruction_steps,review_validated,rating_enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12,$13::jsonb,$14::jsonb,$15,$16,$17::jsonb,$18::jsonb,$19,$20)`,
-      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,JSON.stringify(data.cooking??{}),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??false,data.ratingEnabled??true],
+      `INSERT INTO recipes (id, household_id, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type, meal_moments,separate_starch,cooking_factors,output_units,minimum_production_amount,minimum_production_unit_id,cooking_details,instruction_steps,review_validated,rating_enabled,catalog_classification)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,$12,$13::jsonb,$14::jsonb,$15,$16,$17::jsonb,$18::jsonb,$19,$20,$21::jsonb)`,
+      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,JSON.stringify(data.cooking??{}),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??false,data.ratingEnabled??true,data.catalogClassification?JSON.stringify(data.catalogClassification):null],
     );
     for (const [index, line] of data.lines.entries()) {
       await client.query(
@@ -260,7 +264,7 @@ export async function createRecipe(pool, data) {
     return recipe;
   } catch (error) {
     await client.query('ROLLBACK');
-    if ([...componentErrors,'unknown-choice-food','invalid-choice-list','cooking-factor-required','serving-weight-conversion-required','invalid-serving-weight','serving-part-removal-not-supported','serving-parts-cannot-be-disabled'].includes(error.message)) return {error:error.message};
+    if ([...componentErrors,'invalid-recipe-classification','unknown-choice-food','invalid-choice-list','cooking-factor-required','serving-weight-conversion-required','invalid-serving-weight','serving-part-removal-not-supported','serving-parts-cannot-be-disabled'].includes(error.message)) return {error:error.message};
     if (error.code === '23503') return { error: 'unknown-household-food-or-unit' };
     throw error;
   } finally {
@@ -269,7 +273,7 @@ export async function createRecipe(pool, data) {
 }
 
 export async function listRecipes(pool, householdId) {
-  const result=await pool.query(`SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,
+  const result=await pool.query(`SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,catalog_classification,
             EXISTS (SELECT 1 FROM recipe_images WHERE recipe_id=recipes.id) AS image_available,
             (SELECT count(*) FROM recipes siblings WHERE siblings.parent_recipe_id=recipes.parent_recipe_id AND siblings.serving_part_active) AS sibling_count,
             (SELECT parent.name FROM recipes parent WHERE parent.id=recipes.parent_recipe_id) AS parent_recipe_name,
@@ -345,7 +349,7 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
       if(Number(found.rows[0].version)!==expectedVersion){await client.query('ROLLBACK');return {error:'recipe-version-conflict'};}
     }
     if(data.lines.some(line=>line.recipeId===id))throw new Error('recipe-ingredient-cycle');
-    const previous=await client.query('SELECT yield_amount,yield_unit_id,production_type,output_units,separate_starch,serving_weights,recipe_archived,replaced_by_recipe_id,choice_instance,choice_groups FROM recipes WHERE id=$1 AND household_id=$2 AND parent_recipe_id IS NULL',[id,data.householdId]);
+    const previous=await client.query('SELECT yield_amount,yield_unit_id,production_type,output_units,separate_starch,serving_weights,recipe_archived,replaced_by_recipe_id,choice_instance,choice_groups,recipe_type,catalog_classification FROM recipes WHERE id=$1 AND household_id=$2 AND parent_recipe_id IS NULL',[id,data.householdId]);
     const old=previous.rows[0];
     if(!old){await client.query('ROLLBACK');return null;}
     if(data.choiceGroups===undefined&&old.choice_groups?.length){await client.query('ROLLBACK');return {error:'recipe-choice-editor-required'};}
@@ -354,6 +358,8 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
       await client.query('ROLLBACK');
       return {error:'recipe-replaced',replacementId:old.replaced_by_recipe_id};
     }
+    if(data.catalogClassification===undefined)data={...data,catalogClassification:old.recipe_type===data.recipeType?old.catalog_classification:null};
+    await assertRecipeClassification(client,data);
     const previousLines=await client.query('SELECT food_id,ingredient_recipe_id,unit_id,portion_rule FROM recipe_lines WHERE recipe_id=$1 ORDER BY sort_order,id',[id]);
     for (const [index,line] of data.lines.entries()) {
       const previousLine=previousLines.rows[index];
@@ -378,9 +384,9 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
     if (!data.separateStarch) await restoreOriginalServingMode(client,id);
     const updated = await client.query(
       `UPDATE recipes SET name = $3, description = $4, yield_amount = $5,
-              yield_unit_id = $6, instructions = $7, source_url = $8, recipe_type = $9, production_type = $10, meal_moments = $11,separate_starch=$12,serving_weights=CASE WHEN $12 THEN serving_weights ELSE '{}'::jsonb END,cooking_factors=$13::jsonb,output_units=$14::jsonb,minimum_production_amount=$15,minimum_production_unit_id=$16,cooking_details=COALESCE($17::jsonb,cooking_details),instruction_steps=$18::jsonb,review_validated=COALESCE($19,review_validated),rating_enabled=COALESCE($20,rating_enabled), version = version + 1, updated_at = now()
+              yield_unit_id = $6, instructions = $7, source_url = $8, recipe_type = $9, production_type = $10, meal_moments = $11,separate_starch=$12,serving_weights=CASE WHEN $12 THEN serving_weights ELSE '{}'::jsonb END,cooking_factors=$13::jsonb,output_units=$14::jsonb,minimum_production_amount=$15,minimum_production_unit_id=$16,cooking_details=COALESCE($17::jsonb,cooking_details),instruction_steps=$18::jsonb,review_validated=COALESCE($19,review_validated),rating_enabled=COALESCE($20,rating_enabled), catalog_classification=$21::jsonb, version = version + 1, updated_at = now()
         WHERE id = $1 AND household_id = $2 AND parent_recipe_id IS NULL RETURNING id`,
-      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,data.cooking===undefined?null:JSON.stringify(data.cooking),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??null,data.ratingEnabled??null],
+      [id, data.householdId, data.name, data.description, data.yield.amount, data.yield.unitId, data.instructions, data.sourceUrl, data.recipeType, data.productionType, data.mealMoments,data.separateStarch ?? false,JSON.stringify(data.lines.every(line=>line.recipeId||(line.cookingState??'legacy')!=='legacy')?{}:data.cookingFactors??{main:1,starch:3}),JSON.stringify(data.outputUnits??{}),data.minimumProductionAmount??0,data.minimumProductionUnitId??data.yield.unitId,data.cooking===undefined?null:JSON.stringify(data.cooking),JSON.stringify(data.steps??instructionSteps(data.instructions)),data.reviewValidated??null,data.ratingEnabled??null,data.catalogClassification?JSON.stringify(data.catalogClassification):null],
     );
     if (!updated.rowCount) {
       await client.query('ROLLBACK');
@@ -404,7 +410,7 @@ export async function updateRecipe(pool, id, data, expectedVersion=null) {
     return recipe;
   } catch (error) {
     await client.query('ROLLBACK');
-    if ([...componentErrors,'unknown-choice-food','invalid-choice-list','cooking-factor-required','serving-weight-conversion-required','invalid-serving-weight','serving-part-removal-not-supported','serving-parts-cannot-be-disabled'].includes(error.message)) return {error:error.message};
+    if ([...componentErrors,'invalid-recipe-classification','unknown-choice-food','invalid-choice-list','cooking-factor-required','serving-weight-conversion-required','invalid-serving-weight','serving-part-removal-not-supported','serving-parts-cannot-be-disabled'].includes(error.message)) return {error:error.message};
     if (error.code === '23503') return { error: 'unknown-household-food-or-unit' };
     throw error;
   } finally {
@@ -416,7 +422,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
   if(path.includes(id))throw new Error('recipe-ingredient-cycle');
   if(context?.resolved.has(id))return context.resolved.get(id);
   const recipeResult = context ? {rows:context.recipes.has(id)?[context.recipes.get(id)]:[]} : await client.query(
-    `SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,
+    `SELECT id, household_id,output_units, name, description, yield_amount, yield_unit_id, instructions, source_url, recipe_type, production_type,minimum_production_amount,minimum_production_unit_id, meal_moments,separate_starch,serving_weights,cooking_factors,parent_recipe_id,serving_part,serving_part_active,version,recipe_archived,replaced_by_recipe_id,cooking_details,instruction_steps,review_validated,rating_enabled,created_by_account_id,choice_groups,choice_instance,choice_origin,portioning_mode,catalog_classification,
             EXISTS (SELECT 1 FROM recipe_images WHERE recipe_id=recipes.id) AS image_available,
             (SELECT count(*) FROM recipes siblings WHERE siblings.parent_recipe_id=recipes.parent_recipe_id AND siblings.serving_part_active) AS sibling_count,
             (SELECT parent.name FROM recipes parent WHERE parent.id=recipes.parent_recipe_id) AS parent_recipe_name,
@@ -531,7 +537,7 @@ export async function readRecipe(client, id, path=[], context=null, preview=null
     portioningMode:row.portioning_mode,
     separateStarch:row.separate_starch ?? false,servingWeights:row.serving_weights ?? {},cookingFactors:row.cooking_factors ?? {main:1,starch:3},parentRecipeId:row.parent_recipe_id ?? null,parentRecipeName:row.parent_recipe_name??null,servingPart:row.serving_part ?? null,servingPartActive:row.serving_part_active??true,servingParts,archivedServingParts,imageAvailable:Boolean(row.image_available),
     id: row.id,createdByAccountId:row.created_by_account_id??null, version: Number(row.version ?? 0), name: row.name, description: row.description, instructions: row.instructions ?? '',reviewValidated:Boolean(row.review_validated),ratingEnabled:row.rating_enabled!==false,steps:row.instruction_steps??instructionSteps(row.instructions),cooking:row.cooking_details??{}, sourceUrl: row.source_url ?? null,
-    recipeType: row.recipe_type ?? 'dish', productionType: row.production_type ?? 'none', mealMoments: row.meal_moments ?? [],
+    recipeType: row.recipe_type ?? 'dish', ...(row.catalog_classification?{catalogClassification:row.catalog_classification}:{}), productionType: row.production_type ?? 'none', mealMoments: row.meal_moments ?? [],
     recipeArchived:row.recipe_archived??false,replacedByRecipeId:row.replaced_by_recipe_id??null,outputUnits:row.output_units??{},minimumProductionAmount:Number(row.minimum_production_amount??0),minimumProductionUnitId:row.minimum_production_unit_id??row.yield_unit_id,
     yield: { amount: Number(row.yield_amount), unitId: row.yield_unit_id },
     lines: lines.map((line, index) => ({ ...line, foodName: line.foodName??foodById.get(line.foodId)?.name ?? null,
