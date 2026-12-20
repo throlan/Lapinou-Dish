@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {homeBudgetShare,plannedMacro,itemMacro,fitsDayExtra,expandDayMealPortions,findDayRecipes,preparationStockLabel} from '../web/day-meals.js';
 import {MEAL_ORDER,MEAL_LABELS,DEFAULT_MEAL_RATIOS} from '../web/meal-config.js';
 import {recipeCanBeComposed} from '../web/recipe-choices.js';
+import {servicePortionDisplay,servingUnitLabel} from '../web/serving-quantities.js';
 
 test('the four day selectors recalculate totals and serve dessert to the people with room in their own budgets',async()=>{
   const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
@@ -39,7 +40,7 @@ test('the four day selectors recalculate totals and serve dessert to the people 
       mealAdditions:[{id:'pastry',role:'dessert',recipeType:'dessert',slots:['breakfast']},{id:'dairy',role:'dessert',recipeType:'custom-dairy',slots:['breakfast']}],
       mealRatios:DEFAULT_MEAL_RATIOS},
     slotLabels:MEAL_LABELS,displayDate:x=>x,latestProfile:()=>({dailyEnergyKcal:1000}),format:String,formatQty:String,
-    displayServingQuantity:(_,q)=>q,servingUnitLabel:x=>x,servingUnit:()=> 'pièce',allPlanningRecipes:()=>recipes,
+    displayServingQuantity:(_,q)=>q,servicePortionDisplay,servingUnitLabel,servingUnit:()=> 'pièce',allPlanningRecipes:()=>recipes,
     recipesForPlanning:(slot,role,ids=[],type)=>recipes.filter(r=>ids.includes(r.id)||r.slot===slot&&!r.choiceInstance&&(role==='main'||r.recipeType===(type??role))),
     chooseRecipeCombination:(template,initial)=>{
       chosenTemplate=template;
@@ -59,7 +60,8 @@ test('the four day selectors recalculate totals and serve dessert to the people 
     },
     individualDefaultQuantity:()=>1,calculateDailyEnergy:()=>({kcal:0}),newProductionRequestId:()=> 'request',
     api:async(_,options)=>{payload=JSON.parse(options.body);},refreshCalendar:async()=>{},refreshDashboard:async()=>{}};
-  runInNewContext(source.slice(start,end)+'\nopenDayMeals("2026-11-25",[]);',context);
+  const formatter=source.slice(source.indexOf('function formatServicePortion('),source.indexOf('function mealNutritionForPerson('));
+  runInNewContext(formatter+source.slice(start,end)+'\nopenDayMeals("2026-11-25",[]);',context);
   await Promise.resolve();
   assert.deepEqual(paintedStock.stock.get('Pancakes'),{quantity:3,unitId:'piece'});
   const [form,review]=nodes['#day-meals-choices'].children;
