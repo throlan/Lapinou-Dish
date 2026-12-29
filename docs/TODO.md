@@ -1,5 +1,16 @@
 # Prochaines tâches — 19 novembre 2026
 
+## Reprise — 18 décembre 2026
+
+- [x] Migration OVH (0.19.1), restauration des images et base, HTTPS, OpenAI, Home Assistant.
+- [x] Export quotidien, Duplicati OneDrive chiffré, notifications d'erreur et retour à la normale, sauvegarde intégrale fournisseur.
+- [ ] Confirmer premier cycle nocturne, contrôle à 05:00 et comptages d'une restauration PostgreSQL isolée.
+- [ ] Confirmer démarrage automatique désactivé sur les conteneurs Unraid arrêtés ; garder les anciens volumes un temps avant nettoyage.
+- [ ] Reprendre l'audit des incohérences de calcul et portions sur données fictives, tests de régression et PR dédiée. Ne pas assimiler les anciens chantiers à des correctifs déjà validés en production.
+- [ ] Pour chaque future version : sauvegarde vérifiée, compatibilité migrations, confirmation utilisateur, pas de déploiement automatique.
+
+Voir [OVH](OVH.md) ; les anciennes tâches ci-dessous sont historiques et doivent être relues au regard de la 0.19.1.
+
 ## Portionnement par ingrédient — travail en cours
 
 Les travaux restant pour le [portionnement par ingrédient](SESSION-2026-12-11-nutrition.md) incluent des suggestions d’import plus complètes. La classification automatique, l’édition en masse avec aperçu et l’adaptation depuis « Choisir les repas » sont intégrées sur la branche locale.

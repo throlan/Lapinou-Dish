@@ -4,6 +4,8 @@ Application familiale indépendante pour planifier les repas, calculer leur nutr
 
 Ce dépôt est une application neuve. Il ne dépend pas du code, du schéma, des écrans ou des migrations de Norish. Norish Family reste une installation de test séparée pendant la reconstruction.
 
+**Déploiement :** [guide OVH et sauvegardes](docs/OVH.md) · [installation Unraid](docs/UNRAID.md) · [retour arrière](docs/ROLLBACK.md).
+
 ## Produit
 
 Lire [le cahier de reprise](docs/REPRISE.md), [l'état actuel](docs/STATUS.md) et [le journal de session](docs/SESSION-2026-10-18.md), puis [le cahier produit](docs/PRODUCT.md), [le modèle métier](docs/DOMAIN.md) et [les décisions techniques](docs/ARCHITECTURE.md).
@@ -24,7 +26,7 @@ Version applicative de référence : **0.2.91**. Catalogue et recettes, calendri
 
 L'import de texte et d'archives crée des brouillons à vérifier. Avec l'analyse OpenAI optionnelle, un lien Instagram peut permettre de récupérer sa description ; si la lecture est bloquée, coller le texte. Une transcription YouTube doit être fournie. Les ingrédients sont associés au catalogue avant enregistrement et les valeurs nutritionnelles sont recalculées depuis celui-ci.
 
-Le conteneur applique les migrations et le catalogue Ciqual au démarrage. Les images de recettes utilisent `RECIPE_IMAGE_DIR=/images`, monté vers `/mnt/user/appdata/lapinoudish/images` par le template Unraid ; voir [le guide Unraid](docs/UNRAID.md). **L'agent ne doit jamais accéder, vérifier, modifier ou déployer sur Unraid ni Nginx ; l'utilisateur effectue lui-même toutes les mises à jour.** La réserve kcal et les occasions sont livrées depuis 0.2.42 ; leur brouillon est une archive. Les prochaines tâches sont dans [TODO.md](docs/TODO.md).
+Le conteneur applique les migrations et le catalogue Ciqual au démarrage. Les images de recettes utilisent `RECIPE_IMAGE_DIR=/images`, monté vers `/mnt/user/appdata/lapinoudish/images` par le template Unraid ; voir [le guide Unraid](docs/UNRAID.md). **L'agent ne doit jamais accéder, vérifier, modifier ou déployer sur OVH, Unraid, Nginx ni sur les données de production ; l'utilisateur effectue lui-même toutes les mises à jour.** La réserve kcal et les occasions sont livrées depuis 0.2.42 ; leur brouillon est une archive. Les prochaines tâches sont dans [TODO.md](docs/TODO.md).
 
 ## Démarrage de test avec Docker Compose
 
