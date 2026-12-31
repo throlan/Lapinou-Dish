@@ -65,11 +65,12 @@ export function createRecipePlanning({api,getHousehold,getAdditions,onPlan,onCoo
     for(const m of data.meals)preview.append(node('p',display(m.sourceDate)+' → '+display(m.date)+' · '+(names[m.slot]??m.slot)+' · '+m.peopleCount+' personne(s) · '+m.recipeCount+' élément(s) · '+m.recipeNames.join(', ')));
     if(data.conflicts.length){ui.message.textContent='Créneaux déjà occupés : '+data.conflicts.map(c=>display(c.date)+' · '+(names[c.slot]??c.slot)).join(', ')+'. Choisis une autre destination. Aucun repas ne sera écrasé.';}
     else if(!data.meals.length)ui.message.textContent='La période source ne contient aucun repas.';else ui.submit.disabled=false;
-   }catch(error){if(seq===sequence)preview.textContent=error.body?.error==='copy-periods-overlap'?'Choisis des périodes distinctes.':'Impossible de préparer la copie. Vérifie les dates et réessaie.';}
+   }catch(error){if(seq===sequence)preview.textContent=error.body?.error==='copy-periods-overlap'?'Choisis des périodes distinctes.':error.body?.error==='attendee-not-in-household'?'Un repas source contient un profil archivé. Modifie ses convives avant de copier.':'Impossible de préparer la copie. Vérifie les dates et réessaie.';}
   }
   source.addEventListener('change',load);target.addEventListener('change',load);ui.form.addEventListener('submit',async event=>{event.preventDefault();if(!loaded||ui.submit.disabled)return;ui.busy(true);
    try{const result=await api('/api/planning/copy',{method:'POST',body:JSON.stringify({householdId:getHousehold().id,sourceStart:loaded.sourceStart,targetStart:loaded.targetStart,days,fingerprint:loaded.fingerprint,requestId})});ui.d.close();await onCopied?.(loaded.targetStart,result.mealIds.length);}
    catch(error){ui.busy(false);if(['copy-source-changed','planning-slot-unavailable'].includes(error.body?.error)){await load();ui.message.textContent='Le planning a changé. Vérifie le nouvel aperçu avant de confirmer.';}
+    else if(error.body?.error==='attendee-not-in-household')ui.message.textContent='Un repas source contient un profil archivé. Modifie ses convives avant de copier.';
     else if(error.body?.error==='recipe-archived')ui.message.textContent='La période contient une recette archivée. Choisis une recette active pour les nouveaux repas.';
     else ui.message.textContent='Copies non confirmées. Réessaie sans changer les dates : aucun doublon ne sera créé.';}
   });ui.d.showModal();void load();

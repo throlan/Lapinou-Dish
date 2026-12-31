@@ -76,7 +76,7 @@ test('calendar daily summary shows five compact planned or confirmed values agai
   const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
   const start=source.indexOf('const dailySummaryFields'),end=source.indexOf('let dailyRebalancePreview=',start);
   const element=()=>({children:[],classList:{values:[],add(value){this.values.push(value);}},append(...children){this.children.push(...children);},addEventListener(){}});
-  const people=[{id:'b',displayName:'Profil A'},{id:'l',displayName:'Profil B'}],date='2026-10-19';
+  const people=[{id:'b',displayName:'Profil A'},{id:'l',displayName:'Profil B',active:false},{id:'unused',displayName:'Profil archivé inutilisé',active:false}],date='2026-10-19';
   const context={...planner,homeBudgetShare,plannedMacro,CONSUMPTION_NUTRIENTS,document:{createElement:element},
     state:{people,proteinTargets:{b:100,l:125},calendarConsumption:new Map([[date+':b',homeConsumptionTotals([
       {energy:{grams:110,incomplete:false},protein:{grams:20,incomplete:false},carbohydrate:{grams:null,incomplete:true},fat:{grams:6,incomplete:false}}
@@ -86,6 +86,7 @@ test('calendar daily summary shows five compact planned or confirmed values agai
   const meals=[{mealDate:date,slot:'lunch',attendees:[people[1]],items:[{amounts:[{personId:'l',quantity:2}],
     recipe:{nutrition:{perYieldUnit:{energyKcal:120,proteinG:25,carbohydrateG:30,fatG:5,fibreG:4}}}}]}];
   const cards=context.render(date,meals).children.slice(1);
+  assert.equal(cards.length,2,'only active or historical attendees are shown');
   assert.equal(cards[0].children[0].children[1].textContent,'Confirmé');
   assert.equal(cards[1].children[0].children[1].textContent,'Prévu');
   assert.deepEqual(Array.from(cards[0].children[1].children,entry=>entry.textContent),

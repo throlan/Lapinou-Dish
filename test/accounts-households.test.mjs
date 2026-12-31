@@ -165,6 +165,31 @@ test('individual accounts enforce household isolation, roles, sessions and expli
   assert.equal((await scoped.query('SELECT count(*) FROM recipes')).rows[0].count,2);
  });
  assert.equal((await pool.query('SELECT count(*) FROM recipes')).rows[0].count,4);
+ // Profile removal is manager-only, scoped to the current household, and
+ // must never cascade into personal history or break a linked account.
+ await request('PUT','/api/accounts/household',{householdId:h},ownerCookie);
+ const profileUrl=id=>'/api/accounts/profiles/'+id;
+ const accidental=(await request('POST','/api/people',{householdId:h,displayName:'Created by mistake'},ownerCookie)).body.person.id;
+ assert.equal((await request('DELETE',profileUrl(accidental),null,memberCookie)).status,403);
+ await request('PUT','/api/accounts/household',{householdId:other},ownerCookie);
+ assert.equal((await request('DELETE',profileUrl(accidental),null,ownerCookie)).status,404);
+ await request('PUT','/api/accounts/household',{householdId:h},ownerCookie);
+ await pool.query("UPDATE households SET serving_caps=jsonb_build_object($1::text,jsonb_build_object('starch',100)) WHERE id=$2",[accidental,h]);
+ const deleted=await request('DELETE',profileUrl(accidental),null,ownerCookie);
+ assert.equal(deleted.status,200,JSON.stringify(deleted.body));assert.equal(deleted.body.deleted,true);
+ assert.equal((await pool.query('SELECT id FROM people WHERE id=$1',[accidental])).rows.length,0);
+ assert.equal((await pool.query('SELECT serving_caps FROM households WHERE id=$1',[h])).rows[0].serving_caps[accidental],undefined);
+ const history=(await request('POST','/api/people',{householdId:h,displayName:'Person with history'},ownerCookie)).body.person.id;
+ assert.equal((await request('POST','/api/people/'+history+'/weights',{householdId:h,measuredOn:'2026-11-11',weightKg:70},ownerCookie)).status,201);
+ const archived=await request('DELETE',profileUrl(history),null,ownerCookie);
+ assert.equal(archived.status,200,JSON.stringify(archived.body));assert.equal(archived.body.archived,true);
+ assert.equal((await pool.query('SELECT active FROM people WHERE id=$1',[history])).rows[0].active,false);
+ assert.equal((await pool.query('SELECT id FROM person_weight_entries WHERE person_id=$1',[history])).rows.length,1);
+ assert.equal((await request('PUT',profileUrl(history),{displayName:'Restored profile',birthDate:null,active:true},ownerCookie)).status,200);
+ assert.equal((await pool.query('SELECT active FROM people WHERE id=$1',[history])).rows[0].active,true);
+ const linked=await request('DELETE',profileUrl(memberId),null,ownerCookie);
+ assert.equal(linked.status,200,JSON.stringify(linked.body));assert.equal(linked.body.linked,true);assert.equal(linked.body.archived,true);
+ assert.equal((await pool.query('SELECT person_id FROM household_memberships WHERE person_id=$1',[memberId])).rows.length,1);
 });
 
 test('migration preserves each existing household catalogue, recipe references and stock counts',async t=>{

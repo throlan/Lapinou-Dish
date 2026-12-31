@@ -104,6 +104,42 @@ export async function createPerson(pool, householdId, data) {
   return { id: row.id, displayName: row.display_name, birthDate: row.birth_date, active: row.active, weightHistory: [], weightGoalHistory: [], profileHistory: [] };
 }
 
+// The caller owns the transaction. Lock the profile before checking references so
+// concurrent foreign-key inserts cannot race with a hard deletion.
+export async function removePerson(client, householdId, personId) {
+  const params = [personId, householdId];
+  const person = (await client.query(
+    'SELECT id FROM people WHERE id=$1 AND household_id=$2 FOR UPDATE', params
+  )).rows[0];
+  if (!person) return null;
+  const {rows:[usage]} = await client.query(`SELECT
+    EXISTS(SELECT 1 FROM household_memberships WHERE person_id=$1) AS linked,
+    (EXISTS(SELECT 1 FROM planned_meal_attendees WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM planned_amounts WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM planned_occasion_energy WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM nutrition_targets WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_weight_entries WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_profile_history WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_weight_goals WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_nutrition_goals WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_automatic_profiles WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_activity_plans WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_activity_sessions WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_automatic_state WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_daily_macro_intake WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM person_daily_home_consumption WHERE person_id=$1)
+    OR EXISTS(SELECT 1 FROM energy_saving_plans WHERE person_id=$1)) AS used`, [personId]);
+  if (usage.linked || usage.used) {
+    await client.query('UPDATE people SET active=false WHERE id=$1 AND household_id=$2', params);
+    return {deleted:false, archived:true, linked:usage.linked};
+  }
+  await client.query('DELETE FROM people WHERE id=$1 AND household_id=$2', params);
+  // Household settings are keyed by person UUID, not foreign keys.
+  await client.query(`UPDATE households SET protein_targets=protein_targets-$1::text,
+    serving_caps=serving_caps-$1::text WHERE id=$2`, params);
+  return {deleted:true, archived:false};
+}
+
 export async function addWeightEntry(pool, personId, householdId, data) {
   const result = await pool.query(
     'INSERT INTO person_weight_entries (id, person_id, measured_on, weight_kg) SELECT $1, p.id, $3, $4 FROM people p WHERE p.id = $2 AND p.household_id = $5 RETURNING id, measured_on::text AS measured_on, weight_kg',
