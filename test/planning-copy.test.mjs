@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {createRecipe,readRecipe,listRecipes,validateRecipeInput} from '../src/server/recipes.mjs';
-import {savePlannedMeal} from '../src/server/planning.mjs';
+import {savePlannedMeal,duplicatePlannedMeal} from '../src/server/planning.mjs';
+import {removePerson} from '../src/server/people.mjs';
 import {addStockLot} from '../src/server/household-planning.mjs';
 import {planningPeriod} from '../web/planning-periods.js';
 import {validatePlanningCopy,previewPlanningCopy,copyPlanningPeriod,addPlanningSelection,addPlanningDay} from '../src/server/planning-copy.mjs';
@@ -84,6 +85,18 @@ test('a later copy error rolls back every earlier insertion; a newly occupied ta
  await f.pool.query('UPDATE people SET active=true WHERE id=$1',[f.person]);await f.meal('2026-11-23','lunch',1);
  assert.equal((await copyPlanningPeriod(f.pool,{...input,fingerprint:p.fingerprint,requestId:randomUUID()})).error,'planning-slot-unavailable');
  assert.equal((await f.pool.query("SELECT count(*) AS n FROM planned_meals WHERE household_id=$1 AND meal_date='2026-11-23'",[f.h])).rows[0].n,1);
+});
+test('archived attendees remain in existing meals but cannot be added to new plans or copies',async t=>{
+ const f=await fixture(t),original=await f.meal('2026-11-16','lunch',2);
+ const client=await f.pool.connect();await client.query('BEGIN');
+ const result=await removePerson(client,f.h,f.person);await client.query('COMMIT');client.release();
+ assert.equal(result.archived,true);
+ assert.equal((await f.pool.query('SELECT person_id FROM planned_meal_attendees WHERE meal_id=$1',[original.result.id])).rows[0].person_id,f.person);
+ assert.equal((await f.meal('2026-11-17','lunch',2)).result.error,'attendee-not-in-household');
+ assert.equal((await savePlannedMeal(f.pool,original.result.id,{...original.data,notes:'Historical note'})).id,original.result.id);
+ assert.equal((await previewPlanningCopy(f.pool,{householdId:f.h,sourceStart:'2026-11-16',targetStart:'2026-11-18',days:1})).error,'attendee-not-in-household');
+ assert.equal((await duplicatePlannedMeal(f.pool,original.result.id,{householdId:f.h,requestId:randomUUID(),slot:'lunch',dates:['2026-11-19']})).error,'attendee-not-in-household');
+ assert.equal((await f.pool.query('SELECT id FROM planned_meals WHERE household_id=$1',[f.h])).rows.length,1);
 });
 test('new planning operations require a manager and keep household boundaries through HTTP',async t=>{
  const f=await fixture(t);await f.meal('2026-11-16','lunch',2);

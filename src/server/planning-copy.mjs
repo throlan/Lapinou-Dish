@@ -36,7 +36,11 @@ async function conflictsFor(client,householdId,meals){
 export async function previewPlanningCopy(pool,input){
  const client=await pool.connect();try{
   await client.query('BEGIN');await lockHouseholdInventory(client,input.householdId);
-  const meals=await sourceMeals(client,input),conflicts=await conflictsFor(client,input.householdId,meals);
+  const meals=await sourceMeals(client,input);
+  const attendees=[...new Set(meals.flatMap(meal=>meal.data.attendeeIds))];
+  const active=await client.query('SELECT id FROM people WHERE household_id=$1 AND active AND id=ANY($2::uuid[])',[input.householdId,attendees]);
+  if(active.rows.length!==attendees.length){await client.query('ROLLBACK');return {error:'attendee-not-in-household'};}
+  const conflicts=await conflictsFor(client,input.householdId,meals);
   const result={...input,fingerprint:hash(meals),meals:meals.map(m=>({sourceDate:m.sourceDate,date:m.data.mealDate,slot:m.data.slot,recipeNames:m.recipeNames,recipeCount:m.data.items.length,peopleCount:m.data.attendeeIds.length})),conflicts};
   await client.query('COMMIT');return result;
  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}

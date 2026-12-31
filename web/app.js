@@ -39,7 +39,7 @@ const state = { offset: 0, limit: 50, query: '', foodCategory: '', missingField:
 const recipeEditorDialog=createRecipeEditorDialog(document);
 const foodEditorDialog=createFoodEditorDialog(document);
 const recipeMethodEditor=createRecipeMethodEditor(document.querySelector('#recipe-method-editor'),document.querySelector('#recipe-form'));
-const accountUI=createAccountUI({api,onSession:session=>{state.account=session.account??null;}});
+const accountUI=createAccountUI({api,onSession:session=>{state.account=session.account??null;},onProfilesChanged:refreshProfileViews});
 const replacePlannedRecipe=createRecipeReplacements({api,getHousehold:()=>state.household,onApplied:async count=>{await Promise.all([refreshShopping(),refreshCalendar(),refreshDashboard()]);showMessage($('#extra-production-plan-message'),count+' repas actualisés. Besoins et liste de courses recalculés.',true);}});
 const recipeChoices=createRecipeChoices({api,getHousehold:()=>state.household,getAccount:()=>state.account,onFood:id=>openFoodEditor(id,{fromRecipe:true})});
 const recipePlanning=createRecipePlanning({api,getHousehold:()=>state.household,getAdditions:()=>state.mealAdditions,onPlan:planRecipeFromCatalogue,onCook:openScopedCooking,onCopied:async(date,count)=>{state.calendarWeekStart=mondayOf(date);calendarSelectedDate=date;showMessage($('#calendar-copy-message'),count+' repas copiés. Personnes et quantités conservées ; copies à préparer.',true);await refreshCalendar();}});
@@ -222,7 +222,7 @@ async function refreshDashboard() {
     state.reserveOverview=reserve;
     const meals=plan.meals??[];
     const todayMeals=meals.filter(meal=>meal.mealDate===today);
-    const people=peopleResult.people??[]; state.people=people; state.routines=planning.routines??[];
+    state.people=peopleResult.people??[]; const people=state.people.filter(person=>person.active!==false); state.routines=planning.routines??[];
     const intro=document.createElement('div');intro.className='dashboard-welcome';
     const copy=document.createElement('div');const eyebrow=document.createElement('p');eyebrow.className='eyebrow';eyebrow.textContent=displayDate(today,{weekday:'long',day:'numeric',month:'long'});
     const title=document.createElement('h1');title.textContent='Cette semaine à la maison';
@@ -1438,10 +1438,56 @@ function breakfastDrinkPreference(person) {
   return section;
 }
 
+async function refreshProfileViews(){
+  await refreshPeople();
+  await Promise.all([refreshCalendar(),refreshDashboard(),refreshProteinSettings(),refreshServingCaps()]);
+  updateMealRatiosPreview();
+}
+
+function profileManagement(person) {
+  const panel=document.createElement('details'),heading=document.createElement('summary');
+  heading.textContent='Gérer le profil';panel.append(heading);
+  const form=document.createElement('form');form.className='form-grid';
+  const field=(labelText,type,value)=>{
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=labelText;input.type=type;input.value=value??'';label.append(input);form.append(label);return input;
+  };
+  const displayName=field('Nom affiché','text',person.displayName);displayName.required=true;displayName.maxLength=80;
+  const birthDate=field('Date de naissance','date',person.birthDate?.slice(0,10));
+  const label=document.createElement('label'),active=document.createElement('select');label.textContent='Participation aux nouveaux menus';
+  active.add(new Option('Actif','yes'));active.add(new Option('Archivé / inactif','no'));active.value=person.active===false?'no':'yes';label.append(active);form.append(label);
+  const save=document.createElement('button');save.type='submit';save.className='primary';save.textContent='Enregistrer le profil';
+  const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='Supprimer le profil';
+  const note=document.createElement('p');note.className='muted';note.textContent='Un profil inutilisé est supprimé définitivement. Si le profil est lié à un compte ou possède un historique, il est archivé et ses données sont conservées.';
+  form.append(save,remove);panel.append(form,note);
+  const message=$('#people-message'),householdId=state.household.id;
+  const endpoint='/api/accounts/profiles/'+person.id;
+  async function change(method,body){
+    if(state.household?.id!==householdId)return;
+    save.disabled=remove.disabled=true;
+    try{
+      const result=await api(endpoint,{method,...(body?{body:JSON.stringify(body)}:{})});
+      if(state.household?.id!==householdId)return;
+      await refreshProfileViews();
+      showMessage(message,method==='DELETE'?(result.deleted?'Profil supprimé définitivement.':'Profil archivé. Son historique et les éventuels comptes associés sont conservés.'):'Profil enregistré.',true);
+    }catch(error){showMessage(message,'Modification impossible : '+accountMessage(error));}
+    finally{save.disabled=remove.disabled=false;}
+  }
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(!form.reportValidity())return;
+    void change('PUT',{displayName:displayName.value,birthDate:birthDate.value,active:active.value==='yes'});
+  });
+  remove.addEventListener('click',()=>{
+    if(confirm('Supprimer « '+person.displayName+' » ? Sans historique ni compte associé, la suppression sera définitive. Sinon le profil sera archivé.'))void change('DELETE');
+  });
+  return panel;
+}
+
 function profileCard(person) {
   const card = document.createElement('details'); card.className = 'profile-card';
   const heading = document.createElement('summary'); heading.className = 'profile-card-heading';
-  const title = document.createElement('h3'); title.textContent = person.displayName;
+  const title = document.createElement('h3'); title.textContent = person.displayName+(person.active===false?' · Archivé':'');
   const current=effectiveNutritionProfile(person,localDateValue());
   const currentGoal=effectiveDatedEntry(person.weightGoalHistory,localDateValue());
   const overview=document.createElement('span');overview.className='muted';
@@ -1449,6 +1495,7 @@ function profileCard(person) {
   overview.textContent=[age==null?'Âge inconnu':`${age} ans`,current?.dailyEnergyKcal ? `${format(current.dailyEnergyKcal)} kcal/j` : 'Besoin à renseigner',current?.heightCm ? `${format(current.heightCm)} cm` : null,person.weightHistory[0]?.weightKg ? `${format(person.weightHistory[0].weightKg)} kg mesurés` : null,currentGoal?`${format(currentGoal.comfortableWeightKg)} kg poids de forme`:null].filter(Boolean).join(' · ');
   heading.append(title,overview);card.append(heading);
   const birth = document.createElement('p'); birth.className = 'muted'; birth.textContent = person.birthDate ? `Né(e) le ${displayDate(person.birthDate.slice(0,10))}` : 'Date de naissance non renseignée';card.append(birth);
+  if(state.account?.role==='manager')card.append(profileManagement(person));
   card.append(breakfastDrinkPreference(person));
   renderNutritionGoals(card,person,{api,householdId:state.household.id,today:localDateValue(),onSaved:async()=>{await refreshPeople();const settings=await api(`/api/serving-caps?householdId=${encodeURIComponent(state.household.id)}`);state.servingCaps=settings.caps??{};state.commonProteinG=settings.commonProteinG??COMMON_PROTEIN_G;}});
   const histories = document.createElement('div'); histories.className = 'profile-histories';
@@ -3608,7 +3655,7 @@ function updateMealRatiosPreview() {
   const root=$('#meal-ratios-preview');root.replaceChildren();
   if(!validMealRatios(ratios))return;
   const heading=document.createElement('h3');heading.textContent='Objectifs par personne';root.append(heading);
-  for(const person of state.people){
+  for(const person of state.people.filter(person=>person.active!==false)){
     const daily=latestProfile(person,localDateValue())?.dailyEnergyKcal;
     const line=document.createElement('p');
     line.textContent=daily?`${person.displayName} · ${format(daily)} kcal/j : `+dashboardSlots.map(slot=>`${MEAL_LABELS[slot]} ${format(daily*ratios[slot])} kcal`).join(' · '):`${person.displayName} : besoin quotidien à renseigner dans le profil.`;
@@ -3771,7 +3818,7 @@ $('#meal-ratios-form').addEventListener('submit',async event=>{
 async function refreshProteinSettings() {
  if(state.household)try{state.proteinTargets=(await api('/api/protein-settings?householdId='+encodeURIComponent(state.household.id))).targets??{};}catch{}
  const root=$('#protein-targets-fields'),button=$('#protein-targets-form button[type="submit"]');root.replaceChildren(emptyMessage('Les repères sont désormais calculés automatiquement dans chaque profil. Renseigne les données et antécédents dans Profils ; aucun minimum à saisir ici.'));button.hidden=true;button.disabled=true;
- for(const person of state.people){const profile=latestProfile(person,localDateValue()),line=document.createElement('p');line.textContent=person.displayName+' · protéines '+(profile?.dailyProteinG??'calcul à compléter')+' g/j';root.append(line);}
+ for(const person of state.people.filter(person=>person.active!==false)){const profile=latestProfile(person,localDateValue()),line=document.createElement('p');line.textContent=person.displayName+' · protéines '+(profile?.dailyProteinG??'calcul à compléter')+' g/j';root.append(line);}
 }
 $('#protein-targets-form').addEventListener('submit',event=>event.preventDefault());
 
@@ -4671,7 +4718,8 @@ const dailyConsumptionEndpoint = '/api/planning/home-consumption';
 let dailyConsumptionView = 0;
 
 function editableDailyConsumption(date,meals) {
-  return state.people.filter(person=>state.account?.role==='manager'||state.account?.personId===person.id)
+  return state.people.filter(person=>(state.account?.role==='manager'||state.account?.personId===person.id) &&
+    (person.active!==false||meals.some(meal=>meal.mealDate===date&&meal.attendees?.some(attendee=>attendee.id===person.id))||state.calendarConsumption?.has(date+':'+person.id)))
     .map(person=>({person,parts:consumptionParts(meals,person.id,date),
       recorded:state.calendarConsumption?.has(date+':'+person.id)}));
 }
@@ -4814,7 +4862,7 @@ function renderDailyEnergySummary(date,meals) {
   const planned=meals.filter(meal=>meal.mealDate===date), ordinary=planned.filter(meal=>!meal.isOccasion);
   const ratios=state.mealRatios??SLOT_RATIOS;
   let needsRebalance=false;
-  for(const person of state.people){
+  for(const person of state.people.filter(person=>person.active!==false||planned.some(meal=>meal.attendees?.some(attendee=>attendee.id===person.id))||state.calendarConsumption?.has(date+':'+person.id))){
     const profile=latestProfile(person,date), share=homeBudgetShare(planned,person.id,date,ratios);
     const confirmed=state.calendarConsumption?.get(date+':'+person.id);
     const savings=state.calendarReserveOverview?.accounts?.find(account=>account.personId===person.id)?.savingsPlans
@@ -5046,7 +5094,7 @@ $('#print-calendar')?.addEventListener('click', () => window.print());
 function renderCalendarEnergyAlerts(meals,people,weekStart){
   const root=$('#calendar-energy-alerts');
   const entries=[];
-  for(const person of people){
+  for(const person of people.filter(person=>person.active!==false||meals.some(meal=>meal.attendees?.some(attendee=>attendee.id===person.id)))){
     const weeklyTarget=calculateWeeklyEnergyTarget(person,weekStart,latestProfile,addDays).kcal;
     let weekKcal=0;
     let incomplete=false;
@@ -5076,6 +5124,7 @@ function renderCalendarSummary(meals, people, weekStart) {
   const summary = $('#calendar-summary');
   summary.replaceChildren();
   const title = document.createElement('h3'); title.textContent = 'Prévisions par personne'; summary.append(title);
+  people=people.filter(person=>person.active!==false||meals.some(meal=>meal.attendees?.some(attendee=>attendee.id===person.id)));
   if (!people.length) { summary.append(emptyMessage('Ajoute les personnes du foyer dans Profils.')); return; }
   for (const person of people) {
     const row = document.createElement('article'); row.className = 'person-forecast';
@@ -5645,10 +5694,10 @@ async function openMealEditor(date, slot, meal = null) {
   $('#delete-meal').classList.toggle('hidden', !meal);
   $('#duplicate-meal').classList.toggle('hidden', !meal);
   const attendeeRoot = $('#meal-attendees');
-  attendeeRoot.replaceChildren(...state.people.map((person) => {
+  attendeeRoot.replaceChildren(...state.people.filter(person=>person.active!==false||meal?.attendees?.some(attendee=>attendee.id===person.id)).map((person) => {
     const label = document.createElement('label'); label.className = 'attendee-option';
     const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.value = person.id; checkbox.checked = Boolean(meal?.attendees?.some((entry) => entry.id === person.id)); checkbox.addEventListener('change', () => {renderPlannedItems(currentFormAmounts(), { autoSuggest: true });updateMealType();});
-    const name = document.createElement('span'); name.textContent = person.displayName; label.append(checkbox, name); return label;
+    const name = document.createElement('span'); name.textContent = person.displayName+(person.active===false?' (archivé, déjà présent)':''); label.append(checkbox, name); return label;
   }));
   const items = {};
   let nextItemIndex = 0;
@@ -5718,6 +5767,7 @@ $('#duplicate-meal-form').addEventListener('submit',async event=>{
     await api(`/api/planning/meals/${duplicationSource.id}/duplicate`,{method:'POST',body:JSON.stringify({...payload,requestId:pendingDuplication.requestId})});
     $('#duplicate-meal-dialog').close();state.calendarWeekStart=mondayOf(dates[0]);setView('calendar');await refreshCalendar();await refreshDashboard();
   }catch(error){showMessage($('#duplicate-message'),error.body?.error==='source-meal-not-found'?'Le repas source n’existe plus. Actualise le calendrier.'
+    :error.body?.error==='attendee-not-in-household'?'Le repas source contient un profil archivé. Modifie ses convives avant de le dupliquer.'
     :error.body?.error==='recipe-archived'?'Le repas contient une recette archivée. Choisis une recette active pour le nouveau repas.'
     :'Copies non créées : '+(error.body?.error??error.message));}
   finally{button.disabled=false;}

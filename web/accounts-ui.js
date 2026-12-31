@@ -84,7 +84,7 @@ function selectionList(parent,items,label,initial=false){
  search.addEventListener('input',render);render();return {values:()=>[...selected]};
 }
 
-export function createAccountUI({api,onSession}){
+export function createAccountUI({api,onSession,onProfilesChanged=async()=>{}}){
  let session,accountSection='personal';
  const root=document.querySelector('#account-management');
  const community=document.querySelector('#community-management');
@@ -159,7 +159,7 @@ export function createAccountUI({api,onSession}){
   const profilesSection=details(block,'Modifier les profils du foyer');
   for(const person of people){
     const edit=form(profilesSection,'Enregistrer « '+person.displayName+' »',async data=>{
-      await api('/api/accounts/profiles/'+person.id,{method:'PUT',body:JSON.stringify({...data,active:data.active==='yes'})});await load();
+      await api('/api/accounts/profiles/'+person.id,{method:'PUT',body:JSON.stringify({...data,active:data.active==='yes'})});await onProfilesChanged();await load();
     });
     field(edit,'Nom du profil','displayName','text',person.displayName);
     field(edit,'Date de naissance','birthDate','date',person.birthDate?.slice(0,10),false);

@@ -1,6 +1,7 @@
 import {randomUUID,randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {Readable} from 'node:stream';
+import {removePerson} from './people.mjs';
 
 const derive=promisify(scrypt);
 const lifetime=7*86400;
@@ -287,6 +288,16 @@ async function accountRoutes(pool,request,response,url,actor,appPassword){
   return sendAccount(response,200,{accounts,households,memberships,profiles});
  }
  const personRoute=route.match(/^\/api\/accounts\/profiles\/([a-f0-9-]{36})$/i);
+ if(personRoute&&method==='DELETE'){
+  manager(actor);
+  if(!uuid(personRoute[1]))throw accountError('invalid-person-id');
+  const result=await transaction(pool,async client=>{
+   await lockAdministration(client);
+   return removePerson(client,actor.householdId,personRoute[1].toLowerCase());
+  });
+  if(!result)throw accountError('profile-not-found',404);
+  return sendAccount(response,200,result);
+ }
  if(personRoute&&method==='PUT'){
   manager(actor);const body=await jsonBody(request);
   const name=String(body.displayName??'').trim(),birthDate=body.birthDate||null;

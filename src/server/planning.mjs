@@ -118,8 +118,11 @@ export async function savePlannedMealInTransaction(client,id,data,idOnly=false) 
     if(!id&&data.requireEmptySlot){const occupied=await client.query('SELECT 1 FROM planned_meals WHERE household_id=$1 AND meal_date=$2::date AND slot=$3 LIMIT 1',[data.householdId,data.mealDate,data.slot]);if(occupied.rows.length){return {error:'planning-slot-unavailable'};}}
 
     const people = await client.query(
-      'SELECT id FROM people WHERE household_id = $1 AND active = true AND id = ANY($2::uuid[])',
-      [data.householdId, data.attendeeIds],
+      `SELECT p.id FROM people p WHERE p.household_id=$1 AND p.id=ANY($2::uuid[])
+        AND (p.active OR EXISTS(SELECT 1 FROM planned_meal_attendees a JOIN planned_meals m ON m.id=a.meal_id
+          WHERE a.person_id=p.id AND m.id=$3 AND m.household_id=$1 AND m.meal_date=$4::date AND m.slot=$5))
+        FOR SHARE OF p`,
+      [data.householdId, data.attendeeIds, id, data.mealDate, data.slot],
     );
     if (people.rowCount !== data.attendeeIds.length) {
 
@@ -215,6 +218,11 @@ export async function duplicatePlannedMeal(pool, sourceId, input) {
     if(!source.rowCount){await client.query('ROLLBACK');return {error:'source-meal-not-found'};}
     if(input.slot===source.rows[0].slot && input.dates.includes(source.rows[0].date)){
       await client.query('ROLLBACK');return {error:'source-date-selected'};
+    }
+    const sourcePeople=await client.query(`SELECT p.active FROM planned_meal_attendees a JOIN people p ON p.id=a.person_id
+      WHERE a.meal_id=$1 FOR SHARE OF p`,[sourceId]);
+    if(sourcePeople.rows.some(person=>!person.active)){
+      await client.query('ROLLBACK');return {error:'attendee-not-in-household'};
     }
     const items=await client.query(`SELECT i.id,i.recipe_id,i.sort_order,i.role,i.category_id,
       r.recipe_archived AND r.replaced_by_recipe_id IS NULL AS retired
